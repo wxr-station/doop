@@ -238,10 +238,8 @@ describe('an external custom agent', () => {
       value: { brief: '', external: true },
     })
     expect(parseCustomAgentInput({ ...valid, brief: '' })).toMatchObject({ ok: false })
-    expect(parseCustomAgentPatch({ external: false, brief: '' })).toEqual({
-      ok: true,
-      value: { external: false, brief: '' },
-    })
+    /* whether it is external is fixed once it exists */
+    expect(parseCustomAgentPatch({ external: false, brief: '' })).toEqual({ ok: true, value: { brief: '' } })
     expect(briefProblem({ brief: '', external: false })).toMatch(/describe what the agent does/)
     expect(briefProblem({ brief: '', external: true })).toBeNull()
   })
@@ -249,6 +247,8 @@ describe('an external custom agent', () => {
   it('is never a built-in agent', () => {
     expect(parseBuiltInAgentPatch('ux', { external: true })).toMatchObject({ ok: false })
     expect(parseBuiltInAgentPatch('doop', { disabled: true })).toEqual({ ok: true, value: { disabled: true } })
+    /* a built-in agent runs in Doop, so it keeps instructions */
+    expect(parseBuiltInAgentPatch('ux', { brief: '' })).toMatchObject({ ok: false })
   })
 
   it('answers mentions like any agent, but asking it costs Doop nothing', () => {
@@ -281,6 +281,73 @@ describe('an external custom agent', () => {
     try {
       expect(await actions.pendingWorkAgents(CANVAS)).toEqual([])
       expect(actions.takeAgentCommentsFor(CANVAS, DEFAULT_ROLE_NAME)).toEqual([])
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('fails waiting work that would land on it, with a reason, instead of leaving it queued', async () => {
+    const CANVAS = 'stuck-canvas'
+    /* Builder is the default and the UX Lead is off */
+    const picked = rosterWith([seo, { ...builder, isDefault: true }]).filter((role) => role.id !== 'ux')
+    actions.hydrateLogs({
+      tasks: new Map([
+        [
+          CANVAS,
+          [
+            {
+              id: 'card-doop',
+              agentName: '',
+              color: '#000',
+              status: 'Slack request',
+              startedAt: 1,
+              queuedBy: 'Slack',
+              pipeline: ['ux'],
+              stage: 0,
+            },
+            {
+              id: 'card-seo',
+              agentName: '',
+              color: '#000',
+              status: 'Headings',
+              startedAt: 2,
+              queuedBy: 'Ana',
+              pipeline: ['seo'],
+              stage: 0,
+            },
+          ],
+        ],
+      ]),
+      feedback: new Map(),
+      decisions: new Map(),
+      proposals: new Map(),
+    })
+    const comment = (id: string, targetAgent: string): ElementComment => ({
+      id,
+      canvasId: CANVAS,
+      pageId: 'p1',
+      x: 0,
+      y: 0,
+      snippet: '',
+      from: 'Ana',
+      text: 'please',
+      at: 1,
+      forAgent: true,
+      targetAgent,
+    })
+    actions.setComments(CANVAS, [
+      comment('to-ux', 'UX Lead'),
+      comment('to-builder', 'Builder'),
+      comment('to-seo', 'SEO Reviewer'),
+    ])
+    const custom = await import('../server/customAgents.ts')
+    const spy = vi.spyOn(custom, 'rosterFor').mockReturnValue(picked)
+    try {
+      const stuck = await actions.externalStuckWork(CANVAS)
+      expect(stuck.cards.map((c) => c.id)).toEqual(['card-doop'])
+      expect(stuck.cards[0]?.reason).toMatch(/Builder works outside Doop/)
+      /* the mention of an agent now off falls to the external default: failed; Builder's own is handed over */
+      expect(stuck.comments.map((c) => c.id)).toEqual(['to-ux'])
     } finally {
       spy.mockRestore()
     }

@@ -105,6 +105,7 @@ export {
   type NextWork,
   workKey,
   pendingWorkAgents,
+  externalStuckWork,
   nextWork,
   nextWorkPayer,
 } from './actions/work.ts'

@@ -12,7 +12,8 @@
  *
  * The handle (its role id, what people @mention) and the name (the identity it
  * works under in presence, tasks and comment threads) are fixed once it
- * exists: open work points at them. Everything else can change.
+ * exists: open work points at them, and so is whether it is external. Everything
+ * else can change.
  */
 import { AGENT_ROLES, isJobWorker, mentionsFor, type AgentRole } from './agents.ts'
 
@@ -57,16 +58,17 @@ export interface CustomAgentInput {
   brief: string
   reviewer: boolean
   /** handled outside Doop: mentions go out on the canvas's webhooks instead
-   *  of to the resident, and the instructions are optional */
+   *  of to the resident, and the instructions are optional. Fixed once the
+   *  agent exists. */
   external: boolean
 }
 
 /** What it sends to change one; the handle and the name stay. */
-export type CustomAgentPatch = Partial<Pick<CustomAgentInput, 'color' | 'blurb' | 'brief' | 'reviewer' | 'external'>>
+export type CustomAgentPatch = Partial<Pick<CustomAgentInput, 'color' | 'blurb' | 'brief' | 'reviewer'>>
 
 /** What it sends to change a built-in agent for one team: the same fields,
  *  and whether the agent is switched off. */
-export type BuiltInAgentPatch = Omit<CustomAgentPatch, 'external'> & { disabled?: boolean }
+export type BuiltInAgentPatch = CustomAgentPatch & { disabled?: boolean }
 
 /** A built-in agent as one team has it: its values with the team's changes
  *  applied, whether it is on, and whether anything differs from how it ships. */
@@ -177,13 +179,18 @@ export function parseBuiltInAgentPatch(roleId: string, raw: unknown): Parsed<Bui
   if ('external' in input) return { ok: false, error: 'a built-in agent always runs in Doop' }
   const fields = parseCustomAgentPatch(raw)
   if (!fields.ok) return fields
-  const { external: _external, ...patch } = fields.value
+  const patch = fields.value
+  /* a built-in agent always runs in Doop, so it keeps instructions */
+  const problem = patch.brief === undefined ? null : briefProblem({ brief: patch.brief })
+  if (problem) return { ok: false, error: problem }
   if (!('disabled' in input)) return { ok: true, value: patch }
   return { ok: true, value: { ...patch, disabled: input.disabled === true } }
 }
 
-/** A custom agent's patch. Its instructions may be emptied only while it is
- *  external; the server checks the agent as the patch leaves it
+/** A custom agent's patch. Whether it is external is fixed once it exists, like
+ *  its handle: mentions it took while external cost no resident task, so it
+ *  never starts running them. Its instructions may be emptied only while it
+ *  is external; the server checks the agent as the patch leaves it
  *  (`briefProblem`). */
 export function parseCustomAgentPatch(raw: unknown): Parsed<CustomAgentPatch> {
   const input = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
@@ -204,7 +211,6 @@ export function parseCustomAgentPatch(raw: unknown): Parsed<CustomAgentPatch> {
     patch.color = color.value
   }
   if ('reviewer' in input) patch.reviewer = input.reviewer === true
-  if ('external' in input) patch.external = input.external === true
   return { ok: true, value: patch }
 }
 

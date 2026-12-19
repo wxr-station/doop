@@ -190,6 +190,7 @@ export const panels = {
   promptSent: 'The Doop Agent is on it — watch the canvas',
   promptAlreadyQueued: 'This request is already in the queue or in progress.',
   promptSentAsComment: 'Sent to {name} as a comment on the canvas.',
+  promptExternalAlone: '@{handle} works outside Doop: ask it in a message of its own, without other agents.',
   promptSignedOut: 'Your {name} sign-in expired. Reconnect it to keep the agent working.',
   promptReconnect: 'Reconnect',
 

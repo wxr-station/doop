@@ -208,7 +208,7 @@ function addRepoCardsNow(canvasId: string, input: RepoImportInput, from: string,
     logActivity(
       canvasId,
       actor,
-      `queued ${what} from ${input.repo} for ${input.outside ? 'their own agent' : roleName(DEFAULT_ROLE_ID)}`,
+      `queued ${what} from ${input.repo} for ${input.outside ? 'their own agent' : roleName(DEFAULT_ROLE_ID, canvasRoster(canvasId))}`,
     )
     if (!input.outside) kickResident(canvasId)
   }

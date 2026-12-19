@@ -91,10 +91,10 @@ describe('an external custom agent', () => {
     expect((await team(here.id)).find((a) => a.id === 'builder')).toMatchObject({ external: true, color: '#475569' })
   })
 
-  it('needs instructions again once it stops being external', async () => {
-    const res = await owner.patch(scoped('/api/agents/builder'), { external: false })
-    expect(res.status).toBe(400)
-    expect((await res.json()).error).toMatch(/describe what the agent does/)
+  it('stays external: mentions it took cost nothing, so the resident never starts running them', async () => {
+    const res = await owner.patch(scoped('/api/agents/builder'), { external: false, blurb: 'Builds it' })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ external: true, blurb: 'Builds it' })
   })
 
   it('is handed a mention on the comment webhook, with its handle, and Doop does not take it', async () => {

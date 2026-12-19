@@ -222,7 +222,9 @@ function postComment(
   if (!clean) return undefined
   /* @Doop, @brand, @a11y… — whichever resident agent is mentioned picks it
      up; a person's name (`@Brand Smith`) is not an agent's */
-  const mentioned = mentionedRole(mentions?.roleText ?? clean, canvasRoster(canvasId))
+  const named = mentionedRole(mentions?.roleText ?? clean, canvasRoster(canvasId))
+  /* an agent naming itself in its own reply ("@builder is on it") is not asked again */
+  const mentioned = named && !(kind === 'agent' && from.toLowerCase() === named.name.toLowerCase()) ? named : undefined
   const list = requireComments(canvasId)
   /* strictly increasing per canvas: thread order is reconstructed from `at`
      after a restart, so two messages must never share a timestamp */

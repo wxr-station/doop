@@ -356,8 +356,7 @@ function AgentForm({
     const fields = { color, blurb, brief, reviewer }
     return run(async () => {
       if (editing.kind === 'builtin') return api.updateBuiltInAgent(editing.agent.id, fields, workspaceId)
-      if (editing.kind === 'custom')
-        return api.updateCustomAgent(editing.agent.id, { ...fields, external }, workspaceId)
+      if (editing.kind === 'custom') return api.updateCustomAgent(editing.agent.id, fields, workspaceId)
       const created = await api.createCustomAgent({ name, handle: shownHandle, ...fields, external }, workspaceId)
       posthog.capture('custom_agent_created_ui', { workspace: !!workspaceId, reviewer, external })
       return created
@@ -490,7 +489,14 @@ function AgentForm({
         </label>
         {editing.kind !== 'builtin' && (
           <label className="flex items-start gap-3" htmlFor={`${ids}-external`}>
-            <Switch id={`${ids}-external`} checked={external} onCheckedChange={setExternal} className="mt-0.5" />
+            <Switch
+              id={`${ids}-external`}
+              checked={external}
+              onCheckedChange={setExternal}
+              /* fixed once the agent exists, like its handle */
+              disabled={!!agent}
+              className="mt-0.5"
+            />
             <span className="flex flex-col">
               <span className="text-body font-medium text-ink">{t('agents.external')}</span>
               <span className="text-caption text-ink-faint">{t('agents.externalHint')}</span>

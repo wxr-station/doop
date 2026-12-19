@@ -149,6 +149,7 @@ async function sweep(canvasId: string) {
        comments are read when one of them asks an agent for work; its tasks are read by asking */
     await store.open(canvasId)
     await actions.loadAgentComments(canvasId)
+    await failExternalWork(canvasId)
     if (!(await actions.pendingWorkAgents(canvasId)).length) return
     await store.load(canvasId)
     release = store.hold(canvasId)
@@ -830,4 +831,14 @@ async function runAgent(canvasId: string, agentName: string, stalled: Set<string
 /** What the agent's panel entry currently says, or '' when nothing is open. */
 async function currentStatus(canvasId: string, actor: Actor): Promise<string> {
   return (await actions.tasks(canvasId)).find((t) => isAgentsTask(t, actor) && !t.endedAt && !t.queuedBy)?.status ?? ''
+}
+
+/** Fail the waiting work that would land on an agent handled outside Doop
+ *  (actions.externalStuckWork), with its reason, rather than leave it queued
+ *  for an agent that never takes it. */
+async function failExternalWork(canvasId: string): Promise<void> {
+  const stuck = await actions.externalStuckWork(canvasId)
+  for (const card of stuck.cards) await actions.failCard(canvasId, card.id, card.reason)
+  for (const f of stuck.feedback) await actions.failTaskFeedback(canvasId, f.id, f.reason)
+  for (const c of stuck.comments) actions.failComment(c.id, c.reason)
 }
