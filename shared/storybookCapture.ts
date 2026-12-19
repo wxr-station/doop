@@ -568,6 +568,41 @@ export async function storybookPage({
       }
     }
 
+    /* -- blob: URLs (a generated pattern tile, a chart export) exist only in this page: whether or
+       not files are carried along, read each back and carry it, or it draws nothing elsewhere -- */
+    const blobData = new Map<string, string | null>()
+    const unblob = async (textItem: string): Promise<string> => {
+      if (!textItem.includes('blob:')) return textItem
+      let next = textItem
+      for (const match of textItem.matchAll(/blob:[^"')\s&]+/g)) {
+        const url = match[0]
+        if (!blobData.has(url)) {
+          blobData.set(url, null)
+          try {
+            const blob = await (await fetch(url)).blob()
+            if (blob.size <= 400_000)
+              blobData.set(
+                url,
+                await new Promise<string>((resolve, reject) => {
+                  const reader = new FileReader()
+                  reader.onload = () => resolve(String(reader.result))
+                  reader.onerror = () => reject(reader.error)
+                  reader.readAsDataURL(blob)
+                }),
+              )
+          } catch {
+            /* revoked already: it stays as it was */
+          }
+        }
+        const data = blobData.get(url)
+        if (data) next = next.split(url).join(data)
+      }
+      return next
+    }
+    html = await unblob(html)
+    rules = await Promise.all(rules.map(unblob))
+    for (const name of Object.keys(vars)) vars[name] = await unblob(vars[name]!)
+
     const box = root.getBoundingClientRect()
     return {
       html,

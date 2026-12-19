@@ -1,0 +1,48 @@
+<!doctype html>
+<html data-brand="teal">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Sync pixels</title>
+  </head>
+  <body>
+    <h1 class="hatched">Quarterly revenue</h1>
+    <canvas class="chart" width="40" height="20"></canvas>
+    <canvas class="signature" data-doop-mask width="40" height="20"></canvas>
+    <audio class="clip" controls></audio>
+    <script>
+      /* added at run time so the fixture build leaves it untouched: the page's
+         rules live in a cascade layer (as Tailwind v4 writes them) and key off
+         an attribute on <html>; a hatch tile made at run time reaches CSS as a
+         blob: URL in a custom property, behind text through background-clip;
+         a chart draws on a canvas; a masked canvas and an <audio> source made
+         from a blob are the page's own content */
+      var sheet = document.createElement('style')
+      sheet.textContent =
+        '@layer app { :root { --brand: orange } [data-brand="teal"] { --brand: rgb(0, 128, 128) }' +
+        ' .hatched { color: transparent; background: var(--hatch); background-clip: text } }'
+      document.head.appendChild(sheet)
+
+      var tile = document.createElement('canvas')
+      tile.width = tile.height = 2
+      tile.getContext('2d').fillRect(0, 0, 1, 1)
+      tile.toBlob(function (blob) {
+        document.documentElement.style.setProperty('--hatch', 'url("' + URL.createObjectURL(blob) + '") 0 0 / 2px 2px')
+        document.querySelector('.clip').src = URL.createObjectURL(new Blob(['not really audio'], { type: 'audio/wav' }))
+
+        var paint = function (selector) {
+          var g = document.querySelector(selector).getContext('2d')
+          g.fillStyle = 'rgb(0, 128, 128)'
+          g.fillRect(0, 0, 40, 20)
+        }
+        paint('.chart')
+        paint('.signature')
+
+        var snippet = document.createElement('script')
+        snippet.src = '/doop-sync.js'
+        snippet.setAttribute('data-key', 'dk_testtesttesttesttesttest')
+        snippet.setAttribute('data-host', location.origin)
+        document.body.appendChild(snippet)
+      })
+    </script>
+  </body>
+</html>
