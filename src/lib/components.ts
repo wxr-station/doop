@@ -20,6 +20,7 @@ import { trackComponentInteraction } from './componentEvents'
 import { recordCreate, recordUpdate, recordUpdates } from './history'
 import { t } from './i18n'
 import { navigate } from './navigate'
+import { componentLinkPath } from './componentLink'
 import { elementPath, readDocument, rootPartKey } from './layers'
 import { isLayerLocked, linkedLayers, replaceLayerHtml } from './layerEdits'
 import { canEditOpenCanvas, useStore } from './store'
@@ -575,7 +576,7 @@ export function goToMain(def: WireComponentDef) {
   const s = useStore.getState()
   /* a library component's main lives on its library canvas */
   if (def.source?.library) {
-    navigate(`/c/${def.source.canvasId}`)
+    navigate(componentLinkPath(def.source.canvasId, def.source.componentId))
     return
   }
   const frame = def.mainFrameId ? s.canvas?.frames.find((candidate) => candidate.id === def.mainFrameId) : undefined

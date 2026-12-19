@@ -29,6 +29,15 @@ export interface StorybookComponentResult {
   fidelity?: number
   /** what the agent or person should hear: notes from the build and from Doop's checks */
   notes: string[]
+  /** the workspace library parts in it (shared/libraryParts.ts) */
+  library?: StorybookLibraryUse
+}
+
+/** A screen's library parts: those written as instances of their library component, and those
+ *  recognised but left as captured markup, with why. */
+export interface StorybookLibraryUse {
+  instances: { componentId: string; name: string; libraryId: string; library: string; count: number }[]
+  flat: { name: string; reason: string }[]
 }
 
 export interface StorybookRunResult {

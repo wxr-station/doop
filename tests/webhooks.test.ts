@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { stubEnv, unstubAllEnvs } from './envStub.ts'
 import { MAX_AGENT_WEBHOOKS_PER_CANVAS } from '../shared/webhooks.ts'
 import type { Canvas, ElementComment, Frame } from '../shared/types.ts'
+import type { ComponentDef } from '../shared/components.ts'
 
 /* The registry writes through to the database and reads it once at boot; a
    thenable proxy stands in so every query resolves to nothing. What leaves the
@@ -31,7 +32,7 @@ vi.mock('../server/access.ts', () => ({
 }))
 vi.mock('../server/store.ts', () => ({
   store: {
-    getCanvas: (id: string) => (id === 'c1' ? CANVAS : id === 'c2' ? OTHER : undefined),
+    getCanvas: (id: string) => (id === 'c1' ? CANVAS : id === 'c2' ? OTHER : id === 'lib' ? LIBRARY : undefined),
     canvasIfLoaded: (id: string) => (id === 'c1' ? CANVAS : id === 'c2' ? OTHER : undefined),
     open: async (id: string) => (id === 'c1' ? CANVAS : id === 'c2' ? OTHER : undefined),
   },
@@ -39,6 +40,30 @@ vi.mock('../server/store.ts', () => ({
 
 const CANVAS: Canvas = { id: 'c1', name: 'Landing', ownerId: 'alice', createdAt: 0, updatedAt: 0, frames: [] }
 const OTHER: Canvas = { id: 'c2', name: 'Pricing', ownerId: 'alice', createdAt: 0, updatedAt: 0, frames: [] }
+const LIBRARY: Canvas = { id: 'lib', name: 'Design system', ownerId: 'alice', createdAt: 0, updatedAt: 0, frames: [] }
+const definition = (id: string, name: string, source?: ComponentDef['source']): ComponentDef => ({
+  id,
+  name,
+  description: '',
+  template: '<div></div>',
+  css: '',
+  rawCss: '',
+  head: [],
+  props: [],
+  slots: [],
+  rev: 1,
+  mainFrameId: null,
+  ...(source ? { source } : {}),
+  history: [],
+  createdAt: 0,
+  updatedAt: 0,
+  updatedBy: 'alice',
+})
+/* an app's screen, and a Button its library published that the screen uses */
+CANVAS.components = [
+  definition('cscreen000', 'Today'),
+  definition('cbutton000', 'Button', { canvasId: 'lib', componentId: 'cbutton000', rev: 2, library: true }),
+]
 const FRAME: Frame = {
   id: 'f1',
   canvasId: 'c1',
@@ -484,5 +509,49 @@ describe('payloads', () => {
     expect(
       webhooks.payloadFor({ type: 'comment.replied', comment: reply, frame: FRAME, actorKind: 'agent' }),
     ).toMatchObject({ addressed: null })
+  })
+})
+
+describe('the component a commented element belongs to', () => {
+  const frame: Frame = {
+    ...FRAME,
+    html: [
+      '<!doctype html><html><head></head><body>',
+      '<main data-doop-instance="cscreen000" data-doop-id="scrn01">',
+      '<a class="ui-button" data-doop-instance="cbutton000" data-doop-id="btn001"><span data-doop-id="lbl001">Log</span></a>',
+      '<p data-doop-id="txt001">Caffeine</p>',
+      '</main></body></html>',
+    ].join(''),
+  }
+  const on = (elementId: string) =>
+    webhooks.payloadFor({ type: 'comment.created', comment: { ...COMMENT, elementId }, frame, actorKind: 'user' })
+
+  it('names the library component, and its library canvas, around an element inside one', () => {
+    const payload = on('lbl001')
+    const button = {
+      id: 'cbutton000',
+      name: 'Button',
+      instanceId: 'btn001',
+      library: {
+        canvasId: 'lib',
+        canvasName: 'Design system',
+        componentId: 'cbutton000',
+        url: expect.stringMatching(/\/c\/lib\?component=cbutton000$/),
+      },
+    }
+    expect(payload).toMatchObject({ component: button, libraryComponent: button })
+  })
+
+  it('names the canvas’s own component, with no library, outside the library part', () => {
+    expect(on('txt001')).toMatchObject({
+      component: { id: 'cscreen000', name: 'Today', instanceId: 'scrn01', library: null },
+      libraryComponent: null,
+    })
+  })
+
+  it('is null off any component, and on a comment with no element', () => {
+    expect(
+      webhooks.payloadFor({ type: 'comment.created', comment: COMMENT, frame: FRAME, actorKind: 'user' }),
+    ).toMatchObject({ component: null, libraryComponent: null })
   })
 })

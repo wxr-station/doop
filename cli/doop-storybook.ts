@@ -7,6 +7,11 @@
  *   node doop-storybook.mjs list <storybook url>
  *   DOOP_KEY=… node doop-storybook.mjs push <storybook url> --canvas <id> [--server <origin>]
  *       [--only "Components/Button,Components/Card"] [--match <regex>]
+ *       [--rendered-class-prefix ui- | --rendered-attribute data-component]
+ *
+ * The --rendered-* flags are for a component library's Storybook: how each component marks its root
+ * element in the apps that use it, so an app's own push writes those parts of its screens as
+ * instances of the library's published components (shared/libraryParts.ts).
  *
  * Built to public/cli/doop-storybook.mjs by scripts/build-storybook-cli.mjs; served by Doop.
  */
@@ -202,9 +207,24 @@ interface JobAnswer {
   result?: { components: { name: string; outcome: string; fidelity?: number; notes: string[] }[] }
 }
 
-async function send(server: string, key: string, canvasId: string, url: string, captures: ComponentCapture[]) {
+/** A library's convention for its components' roots (import_storybook `rendered_as`). */
+type RenderedAs = { class_prefix?: string; attribute?: string }
+
+async function send(
+  server: string,
+  key: string,
+  canvasId: string,
+  url: string,
+  captures: ComponentCapture[],
+  renderedAs: RenderedAs | undefined,
+) {
   let answer = JSON.parse(
-    await callTool(server, key, 'import_storybook', { canvas_id: canvasId, url, captures }),
+    await callTool(server, key, 'import_storybook', {
+      canvas_id: canvasId,
+      url,
+      captures,
+      ...(renderedAs ? { rendered_as: renderedAs } : {}),
+    }),
   ) as JobAnswer
   while (answer.state === 'running') {
     console.log(`  … ${answer.progress.status}`)
@@ -261,6 +281,9 @@ async function main() {
     console.log(
       '       DOOP_KEY=… doop-storybook push <storybook url> --canvas <id> [--server <origin>] [--only "A,B"] [--match <regex>]',
     )
+    console.log(
+      '           [--rendered-class-prefix <prefix> | --rendered-attribute <name>]   (a component library: how its roots are marked in apps)',
+    )
     process.exit(command ? 1 : 0)
   }
   const { base, components } = await readComponents(url)
@@ -278,6 +301,12 @@ async function main() {
     ?.split(',')
     .map((title) => title.trim())
   const match = flag(args, '--match')
+  const classPrefix = flag(args, '--rendered-class-prefix')
+  const attribute = flag(args, '--rendered-attribute')
+  const renderedAs: RenderedAs | undefined =
+    classPrefix || attribute
+      ? { ...(classPrefix ? { class_prefix: classPrefix } : {}), ...(attribute ? { attribute } : {}) }
+      : undefined
   let wanted = components
   if (only) wanted = components.filter((component) => only.includes(component.title))
   if (match) wanted = wanted.filter((component) => new RegExp(match, 'i').test(component.title))
@@ -306,7 +335,8 @@ async function main() {
   if (!captures.length) fail('nothing could be rendered')
   console.log(`Sending to ${server}`)
   let landed = false
-  for (const batch of batches(captures)) if (await send(server, key, canvasId, base.href, batch)) landed = true
+  for (const batch of batches(captures))
+    if (await send(server, key, canvasId, base.href, batch, renderedAs)) landed = true
   if (!landed) fail('no components were synchronized')
 }
 

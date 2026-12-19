@@ -61,11 +61,39 @@ export const propSchema = z.object({
   description: z.string().optional().describe('When to use it, in a line'),
 })
 
+const MARKER_NAME = /^[A-Za-z_][\w:.-]*$/
+
+const renderedSchema = z
+  .object({
+    classes: z
+      .array(
+        z
+          .string()
+          .regex(/^[^\s]+$/)
+          .max(200),
+      )
+      .min(1)
+      .max(8)
+      .optional()
+      .describe('Classes its root always wears in the app, e.g. ["ui-button"]'),
+    attribute: z.string().regex(MARKER_NAME).max(100).optional().describe('Or an attribute its root carries…'),
+    value: z.string().max(200).optional().describe('…with this value naming it'),
+    props: z
+      .record(z.string().regex(MARKER_NAME).max(100), z.string().max(100))
+      .optional()
+      .describe('Root attribute → prop, e.g. {"data-variant": "variant", "aria-pressed": "pressed"}'),
+  })
+  .refine((marker) => !!marker.classes?.length || !!marker.attribute, 'name classes or an attribute')
+  .describe(
+    'How it shows up in an app’s rendered HTML, so a Storybook import of the app’s screens writes it there as an instance of this component',
+  )
+
 export const codeSchema = z
   .object({
     path: z.string().max(500).optional().describe('Source file or package, e.g. "src/components/ui/button.tsx"'),
     name: z.string().max(200).optional().describe('Export name, e.g. "Button"'),
     snippet: z.string().max(4000).optional().describe('How it is used in code, or how props map to it'),
+    rendered: renderedSchema.optional(),
   })
   .describe('Where this lives in code, read by whoever implements a design that uses it')
 

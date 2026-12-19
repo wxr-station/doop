@@ -614,13 +614,23 @@ function nestedIdOf(options: RenderOptions, outerKey: string | undefined): strin
   return nestedInstanceId(options.ownerId, `#${keyless.count++}`)
 }
 
-function markRoot(root: Element, def: Revision, instanceId: string, overrides: InstanceOverrides) {
+function markRoot(
+  root: Element,
+  def: Revision,
+  instanceId: string,
+  overrides: InstanceOverrides,
+  rootPart: PartOverride | undefined,
+) {
   setAttr(root, DOOP_ATTR.instance, def.id)
   /* where its markup last changed: a revision of the component's rules alone leaves it */
   setAttr(root, DOOP_ATTR.rev, String(renderRevOf(def)))
   setAttr(root, DOOP_ATTR.id, instanceId)
   for (const prop of def.props) {
     if (prop.type !== 'enum') continue
+    /* the root's data-<prop> set or taken off by an override stays as the override says (an absent
+       one reads back that way, `diffAttrs`): an instance drawn as captured markup (shared/libraryParts.ts)
+       whose page CSS reads the attribute as the app wrote it, `[data-full]` on a boolean */
+    if (rootPart?.attrs && Object.hasOwn(rootPart.attrs, `data-${prop.name}`)) continue
     const value = propValue(def, overrides, prop.name)
     if (value !== undefined) setAttr(root, `data-${prop.name}`, value)
   }
@@ -688,8 +698,9 @@ export function renderInstance(
   }
   const state = foldNestedParts(overrides, revision, options.ctx)
   const key = attrOf(root, DOOP_ATTR.part)
-  renderPart(root, revision, state, key ? state.parts?.[key] : undefined, inner)
-  markRoot(root, revision, id, state)
+  const rootPart = key ? state.parts?.[key] : undefined
+  renderPart(root, revision, state, rootPart, inner)
+  markRoot(root, revision, id, state, rootPart)
   return root
 }
 
