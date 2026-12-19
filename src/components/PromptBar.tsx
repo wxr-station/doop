@@ -19,7 +19,15 @@ import { navigate } from '../lib/navigate'
 import { useSkillMenu } from './SkillMenu'
 import { currentRunnerPick, useRunnerPick } from '../lib/runnerPick'
 import { resolveRunnerPick } from '../../shared/agentRunner'
-import { AGENT_ROLES, defaultRole, mentionedRoles, mentionsFor, type AgentRole } from '../../shared/agents'
+import {
+  AGENT_ROLES,
+  DEFAULT_ROLE_ID,
+  defaultRole,
+  mentionedRoles,
+  mentionsFor,
+  type AgentRole,
+} from '../../shared/agents'
+import { useRoster } from '../hooks/use-roster'
 import { LayerKindIcon } from './LayerKindIcon'
 import { useCamera } from '../lib/camera'
 import { canvasPages } from '../../shared/pages'
@@ -269,6 +277,8 @@ interface Attachment {
 
 export function PromptBar({ canvasId }: { canvasId: string }) {
   const t = useT()
+  /* the agent a prompt without an @mention goes to: Doop, or the one the team picked */
+  const defaultAgent = defaultRole(useRoster())
   const selectedIds = useStore((s) => s.selectedIds)
   const selectedElements = useStore((s) => s.selectedElements)
   const selectedId = useStore((s) => s.selectedId)
@@ -544,7 +554,9 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
               ? chip.kind === 'frame'
                 ? t('panels.promptPlaceholderFrame')
                 : t('panels.promptPlaceholderElement')
-              : t('panels.promptPlaceholder')
+              : defaultAgent.id === DEFAULT_ROLE_ID
+                ? t('panels.promptPlaceholder')
+                : t('panels.promptPlaceholderAgent', { name: defaultAgent.name })
           }
           {...skillMenu.inputProps}
           onKeyDown={onKeyDown}

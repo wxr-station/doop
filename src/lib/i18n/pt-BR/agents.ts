@@ -42,6 +42,8 @@ export const agents: Catalog['agents'] = {
   editTitle: 'Editar {name}',
   formLede:
     'Um especialista na equipe do Doop Agent. As instruções dele entram no prompt do agente sempre que ele roda.',
+  formLedeExternal:
+    'Um membro da equipe que trabalha fora do Doop. As pessoas o mencionam como qualquer agente; o serviço por trás dos seus webhooks faz o trabalho.',
   name: 'Nome',
   namePlaceholder: 'Revisor de SEO',
   fixedHint: 'O nome e o identificador não mudam: comentários e cards abertos apontam para eles.',

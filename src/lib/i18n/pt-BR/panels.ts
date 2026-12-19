@@ -182,6 +182,7 @@ export const panels: Catalog['panels'] = {
   promptPlaceholderFrame: 'O que deve mudar neste frame…',
   promptPlaceholderElement: 'O que deve mudar neste elemento…',
   promptPlaceholder: 'Peça ao Doop para criar algo…',
+  promptPlaceholderAgent: 'Peça algo a {name}…',
   promptAttach: 'Anexar imagens',
   promptAttachTitle: 'Anexar capturas de tela ou imagens',
   promptSendTooltip: 'Enviar (Enter)',

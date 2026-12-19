@@ -178,6 +178,7 @@ export const panels: Catalog['panels'] = {
   promptPlaceholderFrame: '希望修改此画框的哪些地方…',
   promptPlaceholderElement: '希望修改此元素的哪些地方…',
   promptPlaceholder: '让 Doop 帮你设计点什么…',
+  promptPlaceholderAgent: '让 {name} 帮你做点什么…',
   promptAttach: '附加图片',
   promptAttachTitle: '附加截图或图片',
   promptSendTooltip: '发送（Enter）',

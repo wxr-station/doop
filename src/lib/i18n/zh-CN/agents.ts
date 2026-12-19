@@ -37,6 +37,8 @@ export const agents: Catalog['agents'] = {
   addTitle: '添加自定义 Agent',
   editTitle: '编辑 {name}',
   formLede: 'Doop Agent 团队中的专家角色。每次运行时，其指令都会附加到 Agent 的提示词中。',
+  formLedeExternal:
+    '在 Doop 之外工作的团队成员。大家像提及其他 Agent 一样提及它，实际工作由你的 webhook 背后的服务完成。',
   name: '名称',
   namePlaceholder: 'SEO 审校员',
   fixedHint: '名称和标识符创建后保持不变，因为现有评论和任务卡会引用它们。',

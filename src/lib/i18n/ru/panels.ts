@@ -182,6 +182,7 @@ export const panels: Catalog['panels'] = {
   promptPlaceholderFrame: 'Что изменить во фрейме…',
   promptPlaceholderElement: 'Что изменить в элементе…',
   promptPlaceholder: 'Что создать в Doop…',
+  promptPlaceholderAgent: 'Что попросить у {name}…',
   promptAttach: 'Прикрепить изображения',
   promptAttachTitle: 'Прикрепить снимки или изображения',
   promptSendTooltip: 'Отправить (Enter)',

@@ -182,6 +182,7 @@ export const panels = {
   promptPlaceholderFrame: 'What should change in this frame…',
   promptPlaceholderElement: 'What should change in this element…',
   promptPlaceholder: 'Ask Doop to design something…',
+  promptPlaceholderAgent: 'Ask {name} for something…',
   promptAttach: 'Attach images',
   promptAttachTitle: 'Attach screenshots or images',
   promptSendTooltip: 'Send (Enter)',

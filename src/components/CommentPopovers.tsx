@@ -10,7 +10,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { colorFor, type ElementComment } from '../../shared/types'
-import { DEFAULT_ROLE_NAME, isExternalAgentName, type Roster } from '../../shared/agents'
+import { DEFAULT_ROLE_NAME, defaultRole, isExternalAgentName, type Roster } from '../../shared/agents'
 import { canEditComment } from '../../shared/comments'
 import { api, ApiError } from '../lib/api'
 import { authClient } from '../lib/auth'
@@ -609,7 +609,9 @@ export function CommentThread({
       {canComment && !editing && (
         <ThreadReply
           root={root}
-          placeholder={canEdit ? t('stage.replyAskAgent') : t('stage.replyEllipsis')}
+          placeholder={
+            canEdit ? t('stage.replyAskAgent', { handle: defaultRole(roster).id }) : t('stage.replyEllipsis')
+          }
           onReply={onReply}
           onResolve={onResolve}
         />

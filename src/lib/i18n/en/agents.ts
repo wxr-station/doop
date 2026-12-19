@@ -41,6 +41,8 @@ export const agents = {
   addTitle: 'Add a custom agent',
   editTitle: 'Edit {name}',
   formLede: 'A specialist on the Doop Agent team. Its instructions are added to the agent’s prompt whenever it runs.',
+  formLedeExternal:
+    'A member of the team that works outside Doop. People mention it like any agent; the service behind your webhooks does the work.',
   name: 'Name',
   namePlaceholder: 'SEO Reviewer',
   fixedHint: 'The name and handle stay as they are: open comments and cards point at them.',

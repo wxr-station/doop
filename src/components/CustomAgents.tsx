@@ -374,7 +374,13 @@ function AgentForm({
       }}
     >
       <ModalTitle>{agent ? t('agents.editTitle', { name: agent.name }) : t('agents.addTitle')}</ModalTitle>
-      <ModalLede>{editing.kind === 'builtin' ? t('agents.builtInLede') : t('agents.formLede')}</ModalLede>
+      <ModalLede>
+        {editing.kind === 'builtin'
+          ? t('agents.builtInLede')
+          : external
+            ? t('agents.formLedeExternal')
+            : t('agents.formLede')}
+      </ModalLede>
       <form
         className="mt-4 flex flex-col gap-3.5"
         onSubmit={(e) => {
