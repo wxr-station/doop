@@ -18,6 +18,7 @@ import { CanvasComments } from './CanvasComments'
 import { isCanvasComment, type CanvasComment } from '../../shared/comments'
 import { elementIdSelector, isElementId } from '../../shared/elementId'
 import { resolveFrameLink } from '../lib/elementLink'
+import { componentMain } from '../lib/componentLink'
 import { openExternal } from '../lib/desktop'
 import { canvasPages, framePageId } from '../../shared/pages'
 import { FlowOverlay } from './FlowOverlay'
@@ -738,7 +739,19 @@ export function Stage({
       return
     }
     const params = deepLinkHandled.current ? null : new URLSearchParams(linkSearch)
+    /* a component link (`?component=`, "Go to main component" from a canvas using this library)
+       opens its main: on its own page first, where this effect runs again */
+    const main = params && state.canvas ? componentMain(state.canvas, params.get('component')) : undefined
+    const mainPage = main && state.canvas ? framePageId(state.canvas, main.frame) : undefined
+    if (main && mainPage !== activePageId) {
+      if (mainPage) useStore.getState().setActivePage(mainPage)
+      return
+    }
     deepLinkHandled.current = true
+    if (main) {
+      focusFrame(main.frame, main.selector)
+      return
+    }
     /* a thread moved since its link was made is where it is now: the
        linked root's own frame wins over the one the link names */
     const linkedId = params?.get('comment')

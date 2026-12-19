@@ -8,6 +8,7 @@ import {
   type StorybookComponent,
 } from '../../shared/storybookIndex.ts'
 import { buildKit, type KitComponent } from '../../shared/storybookKit.ts'
+import type { RenderedConvention } from '../../shared/libraryParts.ts'
 import {
   FIDELITY_WARNING,
   MAX_STORYBOOK_COMPONENTS,
@@ -25,6 +26,7 @@ import { addCanvasFont } from '../canvasFontUpload.ts'
 import { createAsset, fetchRemote } from '../assets.ts'
 import { openStoryTab } from './browser.ts'
 import { fidelityOf } from './fidelity.ts'
+import { applyLibraryParts } from './libraryParts.ts'
 import { recordRun, upsertSource, type StorybookSource } from './sources.ts'
 
 /**
@@ -46,6 +48,9 @@ export interface StorybookImportInput {
   /** Only existing, server-loaded sources may span multiple import batches. */
   syncSourceId?: string
   onProgress?: (status: string, done: number, total: number) => void
+  /** this Storybook is a component library: how its components mark their roots in an app's
+   *  pages, read into each component's `code.rendered` (shared/libraryParts.ts) */
+  rendered?: RenderedConvention
 }
 
 class StorybookImportError extends Error {}
@@ -452,7 +457,9 @@ export async function runStorybookImport(input: StorybookImportInput): Promise<S
   }
 
   report('Building components', true)
-  const kit = buildKit(captures)
+  /* the library convention this run was given, else the one an earlier import kept (Sync now) */
+  const conventionOf = (title: string) => input.rendered ?? known.get(title)?.rendered
+  const kit = buildKit(captures, { rendered: conventionOf })
   for (const skipped of kit.skipped)
     results.push({
       title: skipped.title,
@@ -463,6 +470,9 @@ export async function runStorybookImport(input: StorybookImportInput): Promise<S
 
   const outcome = await store.withCanvas(canvasId, async (canvas) => {
     if (!canvas) throw new StorybookImportError('canvas not found')
+    const context = toolContext(canvas, actor, user.id)
+    /* the workspace libraries' parts in each screen, as instances: before the hashes are compared */
+    const libraryUses = await applyLibraryParts(canvas, kit.components, context)
     report('Adding fonts', true)
     const changed = kit.components.filter((component) => {
       const prior = known.get(component.title)
@@ -484,7 +494,6 @@ export async function runStorybookImport(input: StorybookImportInput): Promise<S
     report('Writing tokens', true)
     const tokenResult = await writeTokens(canvasId, tokens, source, actor)
 
-    const context = toolContext(canvas, actor, user.id)
     for (const built of kit.components) {
       report(`Writing ${built.name}`)
       const errors = [...tokenResult.errors].filter(([name]) => built.css.includes(name))
@@ -499,6 +508,8 @@ export async function runStorybookImport(input: StorybookImportInput): Promise<S
         continue
       }
       const { result, componentId } = await writeComponent(canvas, built, known.get(built.title), context)
+      const library = libraryUses.get(built.title)
+      if (library) result.library = library
       if (componentId) {
         if (result.outcome !== 'unchanged') {
           known.set(built.title, {
@@ -507,6 +518,7 @@ export async function runStorybookImport(input: StorybookImportInput): Promise<S
             componentId,
             hash: built.hash,
             fontRenames: Object.fromEntries(fonts.renames),
+            ...(conventionOf(built.title) ? { rendered: conventionOf(built.title) } : {}),
           })
           await recordRun(source.id, { components: [...known.values()] })
         }

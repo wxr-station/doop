@@ -64,6 +64,21 @@ export interface AddressedAgent {
   external: boolean
 }
 
+/**
+ * The component a commented element belongs to, as `comment.created` and `comment.replied`
+ * deliveries carry it: `component` is the innermost instance around the element (the element
+ * itself when it is one), `libraryComponent` the innermost whose component is linked to a
+ * workspace library. `library` names that library canvas and the component there, with a link
+ * that opens its main; null for a component of the canvas's own.
+ */
+export interface CommentComponent {
+  id: string
+  name: string
+  /** the instance's element id */
+  instanceId: string | null
+  library: { canvasId: string; canvasName: string | null; componentId: string; url: string } | null
+}
+
 export function addressedAgent(role: Pick<AgentRole, 'id' | 'name' | 'external'>): AddressedAgent {
   return { handle: role.id, name: role.name, external: !!role.external }
 }

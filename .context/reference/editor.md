@@ -22,6 +22,10 @@ page: [INDEX.md](INDEX.md).
   mid-stream) is refused, and a comment falls back to the frame at its point. The frame runtime's
   probe reports an existing id as `elementId`; its positional `cssPath` is now only the editor's
   internal selection language.
+- Component links, `/c/<canvasId>?component=<componentId>` (`src/lib/componentLink.ts`), open the component's
+  main: Stage switches to its page, focuses its frame and picks its element. "Go to main component" on a component
+  linked from a workspace library opens one on the library canvas; comment webhooks name one. Test: the component
+  link case in `tests/pageCanvas.browser.test.ts`.
 - Element links use `/c/<canvasId>?frame=<frameId>&element=<data-doop-id>` (no selector form,
   and no backwards compatibility for the old one). `src/lib/elementLink.ts` owns copying from the
   element menu and Layers menu, stamping first when the element has no id; `Stage.tsx`

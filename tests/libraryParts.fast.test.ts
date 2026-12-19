@@ -1,0 +1,254 @@
+import { describe, expect, it } from 'vitest'
+import { parseFragment, serializeOuter, type DefaultTreeAdapterTypes as Tree } from 'parse5'
+import { contextOfDefs, expandUses } from '../shared/componentEngine.ts'
+import type { ComponentDef } from '../shared/components.ts'
+import { renderedMarkerOf, useLibraryParts, type LibraryPart } from '../shared/libraryParts.ts'
+import type { ComponentCapture } from '../shared/storybookAcquire.ts'
+import type { StoryCapture } from '../shared/storybookCapture.ts'
+
+/*
+ * Library parts: a library's marker read from its Storybook captures, and an app's captured screen
+ * with those parts written as instances that render exactly the captured markup.
+ */
+
+const story = (html: string): StoryCapture => ({
+  html,
+  rules: [],
+  vars: {},
+  fontFaces: [],
+  text: {},
+  width: 80,
+  height: 30,
+  warnings: [],
+})
+
+const buttonCapture: ComponentCapture = {
+  title: 'Actions/Button',
+  name: 'Button',
+  storyId: 'actions-button--default',
+  props: [
+    { name: 'variant', arg: 'variant', kind: 'enum', options: ['primary', 'ghost'], values: [], default: 'primary' },
+    { name: 'full', arg: 'full', kind: 'boolean', options: ['false', 'true'], values: [], default: 'false' },
+    { name: 'pressed', arg: 'pressed', kind: 'boolean', options: ['false', 'true'], values: [], default: 'false' },
+  ],
+  texts: [],
+  base: story('<button class="ui-button ui-button--primary" data-variant="primary">Go</button>'),
+  variants: [
+    {
+      prop: 'variant',
+      value: 'ghost',
+      capture: story('<button class="ui-button ui-button--ghost" data-variant="ghost">Go</button>'),
+    },
+    {
+      prop: 'full',
+      value: 'true',
+      capture: story('<button class="ui-button ui-button--primary" data-variant="primary" data-full="">Go</button>'),
+    },
+    {
+      prop: 'pressed',
+      value: 'true',
+      capture: story(
+        '<button class="ui-button ui-button--primary" data-variant="primary" aria-pressed="true">Go</button>',
+      ),
+    },
+  ],
+  warnings: [],
+}
+
+describe('the marker a library component is recognised by', () => {
+  it('takes the prefixed classes every render wears, and the attributes its props show as', () => {
+    expect(renderedMarkerOf(buttonCapture, { classPrefix: 'ui-' })).toEqual({
+      classes: ['ui-button'],
+      props: { 'data-variant': 'variant', 'data-full': 'full', 'aria-pressed': 'pressed' },
+    })
+  })
+
+  it('takes an attribute naming the component instead', () => {
+    const named: ComponentCapture = {
+      ...buttonCapture,
+      props: [],
+      base: story('<div data-component="card" class="card">x</div>'),
+      variants: [],
+    }
+    expect(renderedMarkerOf(named, { attribute: 'data-component' })).toEqual({
+      attribute: 'data-component',
+      value: 'card',
+    })
+  })
+
+  it('leaves out a modifier class no control happened to vary', () => {
+    const fixed: ComponentCapture = {
+      ...buttonCapture,
+      props: [],
+      base: story('<button class="ui-button ui-button--md ui-icon-button">Go</button>'),
+      variants: [],
+    }
+    expect(renderedMarkerOf(fixed, { classPrefix: 'ui-' })).toEqual({ classes: ['ui-button', 'ui-icon-button'] })
+  })
+
+  it('is nothing when the root carries no mark of the convention', () => {
+    expect(renderedMarkerOf(buttonCapture, { classPrefix: 'x-' })).toBeUndefined()
+  })
+})
+
+/* the Button as its library publishes it: the kit's template, its classes made prop rules */
+const button: ComponentDef = {
+  id: 'cbutton000',
+  name: 'Button',
+  description: '',
+  template:
+    '<button class="sb-root ui-button" data-variant="primary" data-full="false" data-pressed="false" data-doop-part="r0"><span data-doop-part="r1" data-doop-prop="label">Go</span></button>',
+  css: '',
+  rawCss: '',
+  head: [],
+  props: [
+    { name: 'variant', type: 'enum', options: ['primary', 'ghost'], default: 'primary' },
+    { name: 'full', type: 'enum', options: ['false', 'true'], default: 'false' },
+    { name: 'pressed', type: 'enum', options: ['false', 'true'], default: 'false' },
+    { name: 'label', type: 'text' },
+  ],
+  slots: [],
+  rev: 3,
+  mainFrameId: null,
+  history: [],
+  createdAt: 0,
+  updatedAt: 0,
+  updatedBy: 'test',
+}
+
+const card: ComponentDef = {
+  ...button,
+  id: 'ccard00000',
+  name: 'Card',
+  template: '<section class="sb-root ui-card" data-doop-part="c0"><h3 data-doop-part="c1">Title</h3></section>',
+  props: [],
+}
+
+const partOf = (def: ComponentDef, marker: LibraryPart['marker']): LibraryPart => ({
+  id: def.id,
+  name: def.name,
+  canvasId: 'library',
+  template: def.template,
+  props: def.props,
+  marker,
+})
+
+const parts = [
+  partOf(button, {
+    classes: ['ui-button'],
+    props: { 'data-variant': 'variant', 'data-full': 'full', 'aria-pressed': 'pressed' },
+  }),
+  partOf(card, { classes: ['ui-card'] }),
+]
+
+type Element = Tree.Element
+const isElement = (node: Tree.Node): node is Element => 'tagName' in node
+
+/** The markup with Doop's own attributes taken off: what the page's CSS sees. */
+function asPageSees(html: string): string {
+  const root = parseFragment(html).childNodes.find(isElement)!
+  const strip = (el: Element) => {
+    el.attrs = el.attrs.filter((attr) => !attr.name.startsWith('data-doop-'))
+    for (const child of el.childNodes) if (isElement(child)) strip(child)
+  }
+  strip(root)
+  return serializeOuter(root)
+}
+
+const expand = (html: string) => {
+  const ctx = contextOfDefs(() => [button, card])
+  const out = expandUses(html, ctx, [], 0, { final: true })
+  return { out, issues: ctx.issues }
+}
+
+const screen = [
+  '<main class="sb-root app-screen">',
+  '<section class="ui-card mt-4" style="padding: 12px">',
+  '<h3>Caffeine</h3>',
+  '<svg class="chart"><path d="M0 0L10 10"></path></svg>',
+  '<a class="ui-button ui-button--ghost w-full" data-variant="ghost" data-full="" href="/log">Log a drink</a>',
+  '</section>',
+  '<button class="ui-button ui-button--primary" data-variant="primary" aria-pressed="true">Save</button>',
+  '</main>',
+].join('')
+
+describe('a screen’s library parts as instances', () => {
+  it('writes each part as an instance with its props, and renders exactly what was captured', () => {
+    const result = useLibraryParts(screen, parts)
+    expect(result.flat).toEqual([])
+    expect(Object.fromEntries(result.used)).toEqual({ [button.id]: 2, [card.id]: 1 })
+    expect(result.html).toContain(`<doop-use component="${card.id}"`)
+    expect(result.html).toContain(`component="${button.id}" full="false" pressed="true" variant="primary"`)
+
+    const { out, issues } = expand(result.html)
+    expect(issues).toEqual([])
+    expect(asPageSees(out)).toBe(asPageSees(screen))
+    /* the Button inside the Card's children is an instance too, with the props its attributes show */
+    expect(out).toContain(
+      `data-doop-props="{&quot;full&quot;:&quot;true&quot;,&quot;pressed&quot;:&quot;false&quot;,&quot;variant&quot;:&quot;ghost&quot;}"`,
+    )
+    /* each is an instance of its library component */
+    expect(out.match(new RegExp(`data-doop-instance="${button.id}"`, 'g'))).toHaveLength(2)
+    expect(out).toContain(`data-doop-instance="${card.id}"`)
+  })
+
+  it('keeps an attribute that is no value of its prop as captured, leaving the prop at its default', () => {
+    const odd = '<main class="sb-root"><button class="ui-button" data-variant="huge">Go</button></main>'
+    const result = useLibraryParts(odd, parts)
+    expect(result.flat).toEqual([])
+    expect(result.html).not.toContain('variant="huge"><')
+    expect(asPageSees(expand(result.html).out)).toBe(asPageSees(odd))
+  })
+
+  it('leaves a part flat, with why, when it cannot render as captured', () => {
+    const keyless = partOf(
+      { ...card, template: '<section class="ui-card"><h3>Title</h3></section>' },
+      {
+        classes: ['ui-card'],
+      },
+    )
+    const odd = '<main class="sb-root"><section class="ui-card"><h3>Hi</h3></section></main>'
+    const result = useLibraryParts(odd, [keyless])
+    expect(result.html).toBe(odd)
+    expect(result.flat).toEqual([{ name: 'Card', reason: 'its published template has no root to override' }])
+  })
+
+  it('leaves a part flat when the screen binds one of its own props inside it', () => {
+    const bound = '<main class="sb-root"><button class="ui-button"><span data-doop-prop="cta">Go</span></button></main>'
+    const result = useLibraryParts(bound, parts)
+    expect(result.html).toBe(bound)
+    expect(result.flat[0]?.reason).toContain('binds a prop')
+  })
+
+  it('never takes an attribute marker without its value', () => {
+    const loose = partOf(card, { attribute: 'data-component' })
+    expect(useLibraryParts('<main><div><p>x</p></div></main>', [loose]).used.size).toBe(0)
+  })
+
+  it('stamps an enum prop again on any instance not drawn as captured', () => {
+    const plain =
+      '<doop-use component="cbutton000" variant="ghost" overrides="{&quot;r0&quot;:{&quot;attrs&quot;:{&quot;data-variant&quot;:null}}}"></doop-use>'
+    expect(expand(plain).out).toContain('data-variant="ghost"')
+  })
+
+  it('leaves an enum prop to the engine where the capture says the same', () => {
+    const result = useLibraryParts(
+      '<main><button class="ui-button" data-variant="ghost" data-full="false" data-pressed="false">Go</button></main>',
+      parts,
+    )
+    expect(result.html).not.toContain('&quot;data-variant&quot;')
+    expect(result.html).toContain('&quot;captured&quot;:true')
+  })
+
+  it('says when two library components are marked alike', () => {
+    const twin = partOf({ ...button, id: 'ctwin00000', name: 'Twin' }, { classes: ['ui-button'] })
+    const result = useLibraryParts('<main><button class="ui-button">Go</button></main>', [parts[0]!, twin])
+    expect(result.used.size).toBe(0)
+    expect(result.flat[0]?.name).toBe('Button / Twin')
+  })
+
+  it('never makes the screen’s own root an instance', () => {
+    const own = '<section class="sb-root ui-card"><h3>Only</h3></section>'
+    expect(useLibraryParts(own, parts).html).toBe(own)
+  })
+})

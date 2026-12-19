@@ -6,6 +6,7 @@ import type { DesignTokenInput } from './designTokens.ts'
 import type { ComponentCapture, CapturedProp } from './storybookAcquire.ts'
 import type { StoryCapture } from './storybookCapture.ts'
 import { DOOP_ATTR } from './doopAttrs.ts'
+import { renderedMarkerOf, type RenderedConvention } from './libraryParts.ts'
 
 /**
  * Captures of a Storybook component made into what Doop's component and token tools take.
@@ -522,7 +523,11 @@ function hashOf(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 16)
 }
 
-function buildComponent(capture: ComponentCapture, tokenNames: Set<string>): KitComponent {
+function buildComponent(
+  capture: ComponentCapture,
+  tokenNames: Set<string>,
+  convention: RenderedConvention | undefined,
+): KitComponent {
   const root = rootOf(capture.base.html)
   setClasses(root, [ROOT_CLASS, ...classesOf(root).filter((cls) => cls !== ROOT_CLASS)])
   const plan = planVariants(root, capture)
@@ -553,11 +558,15 @@ function buildComponent(capture: ComponentCapture, tokenNames: Set<string>): Kit
   const notes = [...capture.warnings, ...plan.notes]
   const unbound = capture.texts.filter((text) => !bound.includes(text.name)).map((text) => text.arg)
   if (unbound.length) notes.push(`text args not found in what it drew: ${unbound.join(', ')}`)
+  const rendered = convention ? renderedMarkerOf(capture, convention) : undefined
   const code: ComponentCode = {
     ...(capture.codePath ? { path: capture.codePath } : {}),
     name: capture.name.replace(/\s+/g, ''),
     snippet: `Storybook: ${capture.title} (${capture.storyId})`,
+    ...(rendered ? { rendered } : {}),
   }
+  if (convention && !rendered)
+    notes.push('its root carries no mark of the library’s convention: apps’ screens cannot recognise it')
   const built = {
     title: capture.title,
     name: capture.name,
@@ -607,14 +616,19 @@ export function kitTokens(captures: ComponentCapture[]): DesignTokenInput[] {
   return [...tokens.values()].sort((a, b) => Number(/\d/.test(a.name)) - Number(/\d/.test(b.name)))
 }
 
-export function buildKit(captures: ComponentCapture[]): Kit {
+/** `rendered`: the library convention, by story title: how a library marks its components' roots in an app's pages (its own
+ *  import says so), read into each component's `code.rendered` (shared/libraryParts.ts). */
+export function buildKit(
+  captures: ComponentCapture[],
+  options: { rendered?: (title: string) => RenderedConvention | undefined } = {},
+): Kit {
   const tokens = kitTokens(captures)
   const tokenNames = new Set(tokens.map((token) => token.name))
   const components: KitComponent[] = []
   const skipped: Kit['skipped'] = []
   for (const capture of captures) {
     try {
-      const component = buildComponent(capture, tokenNames)
+      const component = buildComponent(capture, tokenNames, options.rendered?.(capture.title))
       if (component.css.length > MAX_COMPONENT_CSS) {
         skipped.push({
           title: capture.title,

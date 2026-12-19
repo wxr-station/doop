@@ -155,7 +155,7 @@ export function registerStorybookMcpTools(server: McpServer, helpers: McpToolHel
     {
       title: 'Import components from Storybook',
       description:
-        'Bring a team’s real components from its published Storybook onto a canvas as Doop components: each story rendered and lifted with its CSS, its controls (variant, size, boolean flags) as enum props whose variants are CSS, shown text as text props, its source file as `code`, the theme’s colors as tokens (with dark when the Storybook has it) and its fonts in the font library. Pass the Storybook URL and the story titles to import (from list_storybook_components); importing again updates what changed. Runs as a job: if it is not done within a minute, the answer has a job_id to wait on. A Storybook only the developer’s machine reaches (localhost, VPN) is imported with Doop’s CLI, which calls this tool with `captures`.',
+        'Bring a team’s real components from its published Storybook onto a canvas as Doop components: each story rendered and lifted with its CSS, its controls (variant, size, boolean flags) as enum props whose variants are CSS, shown text as text props, its source file as `code`, the theme’s colors as tokens (with dark when the Storybook has it) and its fonts in the font library. Pass the Storybook URL and the story titles to import (from list_storybook_components); importing again updates what changed. Runs as a job: if it is not done within a minute, the answer has a job_id to wait on. A Storybook only the developer’s machine reaches (localhost, VPN) is imported with Doop’s CLI, which calls this tool with `captures`. Parts of the canvas’s workspace libraries that declare how they render (rendered_as on the library’s own import) are written into the imported components as instances of the library components, linked to their library; each component’s result lists them under `library`, with any left as captured markup and why.',
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
       inputSchema: {
         canvas_id: z.string(),
@@ -176,10 +176,30 @@ export function registerStorybookMcpTools(server: McpServer, helpers: McpToolHel
           .describe('Story titles, e.g. "Components/Button"'),
         job_id: z.string().optional().describe('Wait for an import already running'),
         captures: z.array(z.unknown()).optional().describe('From the CLI only'),
+        rendered_as: z
+          .object({
+            class_prefix: z
+              .string()
+              .regex(/^[^\s.]+$/)
+              .max(50)
+              .optional()
+              .describe('Each component’s root wears a class starting with this, e.g. "ui-" for "ui-button"'),
+            attribute: z
+              .string()
+              .regex(/^[A-Za-z_][\w:.-]*$/)
+              .max(100)
+              .optional()
+              .describe('Or each root carries this attribute, its value naming the component'),
+          })
+          .refine((value) => !!value.class_prefix || !!value.attribute, 'give class_prefix or attribute')
+          .optional()
+          .describe(
+            'This Storybook is a component library that apps render: how its components mark their root element in an app’s HTML. Each component records its mark and which root attributes carry its props (code.rendered), so once the library is published, a Storybook import of an app’s screens writes those parts as instances of the library’s components.',
+          ),
         agent_name: helpers.agentName,
       },
     },
-    async ({ canvas_id, url, components, job_id, captures, agent_name }) => {
+    async ({ canvas_id, url, components, job_id, captures, rendered_as, agent_name }) => {
       if (!(await canvasFor(canvas_id, 'edit'))) return noCanvas(canvas_id)
       if (job_id) {
         const job = jobById(canvas_id, job_id)
@@ -212,6 +232,14 @@ export function registerStorybookMcpTools(server: McpServer, helpers: McpToolHel
             url: base,
             picks,
             ...(parsed ? { captures: parsed } : {}),
+            ...(rendered_as
+              ? {
+                  rendered: {
+                    ...(rendered_as.class_prefix ? { classPrefix: rendered_as.class_prefix } : {}),
+                    ...(rendered_as.attribute ? { attribute: rendered_as.attribute } : {}),
+                  },
+                }
+              : {}),
             user: { id: ownerId, name: actor.owner ?? actor.name },
             actor,
           },

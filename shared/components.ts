@@ -65,6 +65,22 @@ export interface ComponentCode {
   name?: string
   /** free-form usage or a prop mapping */
   snippet?: string
+  /** how it shows up in a rendered page (shared/libraryParts.ts): what a Storybook import of an
+   *  app's screen recognises it by, to write it there as an instance of this component */
+  rendered?: RenderedMarker
+}
+
+/** The mark a component's root element carries in rendered HTML, and which of the root's
+ *  attributes carry which props. A class list or an attribute (or both) names the component. */
+export interface RenderedMarker {
+  /** classes the root always wears, `ui-button` (every one of them must be there) */
+  classes?: string[]
+  /** an attribute the root carries, `data-component` … */
+  attribute?: string
+  /** … with this value, `button` */
+  value?: string
+  /** root attribute → prop: `data-variant` → `variant`, `aria-pressed` → `pressed` */
+  props?: Record<string, string>
 }
 
 export interface ComponentSnapshot {
@@ -282,6 +298,9 @@ export interface PartOverride {
   /** The child holds local differences over the props and slot fills assigned by its parent.
    * Older use records replace the entire child assignment. */
   inheritProps?: true
+  /** on an instance's root: it is drawn as captured markup (an app's screen, shared/libraryParts.ts),
+   *  so an enum prop's `data-<prop>` that `attrs` sets or removes stands as `attrs` says */
+  captured?: true
   /** a nested instance shown as another component than the template's (Figma's instance swap):
    *  that component's id. `use` is then that component's state. */
   swap?: string

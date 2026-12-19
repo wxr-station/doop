@@ -20,6 +20,7 @@ import {
   type WebhookInfo,
 } from '../shared/webhooks.ts'
 import type { CanvasEvent } from './events.ts'
+import { commentedComponents } from './commentComponent.ts'
 import type { AgentTask, Canvas, ElementComment, Frame } from '../shared/types.ts'
 
 /**
@@ -408,6 +409,7 @@ export function payloadFor(event: CanvasEvent): Record<string, unknown> {
         comment: publicComment(event.comment),
         frame: event.frame ? publicFrame(event.frame) : null,
         addressed: event.addressed ?? null,
+        ...commentedComponents(event.frame, event.comment.elementId),
       }
     case 'comment.resolved':
       return {
