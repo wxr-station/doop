@@ -446,7 +446,11 @@ page: [INDEX.md](INDEX.md).
   (`created_by_agent`) in Settings, and the owner is emailed when one is made. An agent sees, tests
   and deletes only the hooks on the canvas it names; account-wide hooks, pausing and secret
   rotation stay in Settings. The resident Doop Agent does not get the tools (comments start its
-  runs). Tests: `webhooks.test.ts`, `webhookRoutes.test.ts`, `mcpWebhooks.test.ts`.
+  runs). `comment.created` and `comment.replied` also carry `component` and `libraryComponent`
+  (`CommentComponent`, `server/commentComponent.ts`): the innermost instance around the commented element, and the
+  innermost whose component is linked to a workspace library, with that library canvas (id, name), the component's
+  id there and a component link to its main; null off any component or when the frame's HTML is not in memory.
+  Tests: `webhooks.test.ts`, `webhookRoutes.test.ts`, `mcpWebhooks.test.ts`.
 - Glassray (`server/glassray.ts`, `@glassray/signals`): where the agents' work goes wrong, and
   why. Each signal describes one event and links it to a person and canvas when known.
   Agents send a signal for every

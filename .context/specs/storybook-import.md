@@ -101,6 +101,40 @@ it after deploying a Storybook.
 - UI: "Storybook" in the import picker: URL → component checklist → import; existing sources with
   Sync now and the last result per component (fidelity, notes).
 
+## Library parts
+
+An app built on a shared component library imports its screens from its own Storybook; the parts of
+those screens that come from the library should be instances of the library's published components,
+not flat markup, so "Go to main component" opens the library and a comment on one can be routed to it.
+
+- **The library declares its convention** when it imports its own Storybook: `rendered_as` on
+  `import_storybook` (the CLI's `--rendered-class-prefix ui-` or `--rendered-attribute data-component`).
+  Each component then keeps, in `code.rendered`, what its root is recognised by (the classes with that
+  prefix every render of it wears, or the attribute and its value) and which root attributes its props
+  show as: for each enum or boolean prop, the attribute whose value follows the prop across its
+  renders (`data-<prop>` first, then `aria-*`; a boolean as present or absent). A person or agent can
+  set `code.rendered` on any component too (`create_component` / `update_component`). Publishing carries
+  it in the snapshot.
+- **An app's import recognises the parts** of each screen it builds (`useLibraryParts`): an element
+  wearing a published component's marker, of a library the canvas's workspace serves it, becomes
+  `<doop-use component="<library id>">`, the component taken up first, linked to its library
+  (`import_component`). The most specific marker wins; two alike leave the part flat. The screen's own
+  root never becomes one, and parts inside a part become instances inside its children.
+- **Pixel-identical, by overrides.** An instance renders the library's template, which is never the
+  markup the app drew: the kit rewrote the library's classes into prop rules, and the app adds classes,
+  styles and children of its own (a chart drawn from data). So the instance keeps the captured root's
+  tag and attributes, and its children whole (`html`), as overrides on the template's root; its props
+  are read from the mapped attributes, and an enum prop's `data-<prop>` is left as the app wrote it
+  (the engine lets a root override of it stand), so a selector such as `[data-full]` reads the same.
+  The instance draws exactly the captured element, so the screen looks as it did, while it is an
+  instance of the library component. The library component's own CSS comes along with it, scoped to
+  the instance: it is the same CSS while the app runs the published version of the library.
+- **Flat, and said**: a part whose published template has no root key, one the screen binds a prop or
+  slot inside, an ambiguous marker, or a component the canvas cannot take up (an id it has as its own)
+  stays as captured markup. Each component's result has `library`: the instances by component and
+  library, and the flat parts with why; its notes say the same.
+- A screen whose parts changed is written again (the rewrite is part of its hash).
+
 ## Limits
 
 `MAX_STORYBOOK_COMPONENTS` 60 per import, `MAX_VARIANT_RENDERS` 24 per component, 400 KB of CSS

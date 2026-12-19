@@ -169,7 +169,18 @@ page: [INDEX.md](INDEX.md).
   (`fidelity.ts`) and keeps the source in `storybook_sources` (migration 0066) for sync (a content
   hash per component; tokens it made update, others are left alone). REST under
   `/api/canvases/:id/storybook`, MCP `list_storybook_components` / `import_storybook` /
-  `sync_storybook`, a job per canvas shown as the "Storybook Import" task. Tests:
+  `sync_storybook`, a job per canvas shown as the "Storybook Import" task. Library parts (`shared/libraryParts.ts`,
+  `server/storybook/libraryParts.ts`): a component library's import says how its components mark their roots in
+  apps (`rendered_as`, the CLI's `--rendered-class-prefix` / `--rendered-attribute`), and each component keeps
+  the marker classes or attribute and the root attributes its props show as in `code.rendered` (an earlier marker is
+  kept by a sync that is not told). An app's import writes every part of its screens that a published library
+  component of its workspace declares as a `<doop-use>` of that component, taken up linked first
+  (`import_component`), with the captured root (tag, attributes) and children as its overrides, so the screen
+  renders the captured markup exactly and stays pixel-identical; its props come from the mapped attributes. A part
+  that cannot be (no root key in the published template, two components marked alike, a prop or slot of the screen
+  bound inside it, a library component the canvas cannot take up) stays as captured markup, and each component's
+  result lists both under `library`. Tests:
   `storybookKit.fast.test.ts`, `storybookCapture.browser.test.ts` (fixture `tests/fixtures/iframe.html`),
+  `libraryParts.fast.test.ts`, `storybookLibraryParts.server.test.ts`,
   `storybookImport.test.ts`, `storybookImport.server.test.ts`, `storybookCli.server.test.ts`, and the opt-in
   `storybookLive.server.test.ts` (`STORYBOOK_LIVE_URL`).

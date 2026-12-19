@@ -119,7 +119,9 @@ back to storing them.
   on the root and a frozen copy of the component's CSS scoped to it, one per revision per frame.
 - **Template markup**: `data-doop-prop` binds text, attributes, styles and custom properties;
   `data-doop-if` makes elements conditional; `data-doop-slot` / `data-doop-slot-suggest` declare slots.
-  Enum props exist only in the definition and set `data-<name>` on the root. Nested components are
+  Enum props exist only in the definition and set `data-<name>` on the root, unless an override of the
+  root's attributes sets or removes that attribute: then it stands as the override says (an instance drawn as an
+  app's captured markup, `shared/libraryParts.ts`). Nested components are
   `<doop-use>` by id, so a rename cannot break them. The template attributes mean nothing on a
   `<doop-use>`: they are dropped with an `ignored_attribute` issue that says what to write instead.
 - **Inferred props** (`inferBindings`, only for markup with no `data-doop-prop` of its own): leaf text,

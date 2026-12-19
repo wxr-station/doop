@@ -171,6 +171,37 @@ describe.skipIf(!findBrowserPath())('page camera and snapping', { timeout: 30_00
     expect(await page.$('iframe[title="original"]')).toBeNull()
   })
 
+  it('opens a component link on its main, on the main’s page, its element picked', async () => {
+    const main = {
+      ...frame('target', 'second', 3000),
+      html: '<main id="hero"><h1>Kit</h1><button data-doop-component="cbutton00">Go</button></main>',
+    }
+    const button = {
+      id: 'cbutton00',
+      name: 'Button',
+      description: '',
+      template: '<button>Go</button>',
+      css: '',
+      rawCss: '',
+      head: [],
+      props: [],
+      slots: [],
+      rev: 1,
+      mainFrameId: 'target',
+      history: [],
+      createdAt: 0,
+      updatedAt: 0,
+      updatedBy: 'User',
+    }
+    await load({ ...canvas([frame('original', 'first', 0), main]), components: [button] }, '?component=cbutton00')
+    await waitState('the main’s page opens', () => window.pageState().activePageId === 'second')
+    await waitState(
+      'the main is picked',
+      () => window.pageState().selectedElement?.selector === '#hero > button:nth-of-type(1)',
+    )
+    expect(await page.evaluate(() => window.pageState().selectedId)).toBe('target')
+  })
+
   it('opens the web link under a ⌘-click, not the one hovered a moment before', async () => {
     const source = {
       ...frame('links', 'first', 0),
