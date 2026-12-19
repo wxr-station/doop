@@ -34,12 +34,16 @@ page: [INDEX.md](INDEX.md).
   `isDefault` and `defaultRole(roster)` reads it everywhere the code used to name Doop. The default cannot be
   switched off or removed, so Doop can be switched off once another agent is the default.
 - External agents (`custom_agents.external`, migration 0089): a custom agent handled outside Doop. It keeps its
-  handle, color, chip and place in the mention list, may go without instructions, and the resident never runs it
-  (`pendingWorkAgents` leaves it out, `runAgent` refuses it). A comment that @mentions it stays `forAgent` and
+  handle, color, chip and place in the mention list, may go without instructions, is external for good once made
+  (mentions it took were never metered), and the resident never runs it (`pendingWorkAgents` leaves it out,
+  `runAgent` refuses it; the sweep fails, with a reason, cards and feedback that would land on it and mentions of
+  an agent since switched off that would fall to it: `externalStuckWork`). A comment that @mentions it stays `forAgent` and
   unclaimed (the thread reads "handed to <name>"), costs no resident task, and goes out on the comment webhooks
   with `addressed: { handle, name, external }` (`AddressedAgent`, `shared/webhooks.ts`; null when no agent is
-  mentioned). It takes no cards (the cards route answers 400 with `agent`); the composer posts a prompt for it as
-  a canvas comment instead. The outside worker answers as it with `agent_name` set to its name over MCP
+  mentioned, and not set when an agent names itself in its own reply). It takes no cards (the cards route answers
+  400 with `agent`, automation steps leave it out) and the composer posts a prompt for it as a comment instead, on
+  the scoped frame or element, naming attachments and other targets. Slack, Linear and repo imports still address
+  Doop by name. The outside worker answers as it with `agent_name` set to its name over MCP
   (`reply_to_comment`, `set_status`, `resolve_comment`) or the comments API, which gives it its presence.
 - Agent identity (`shared/agentIdentity.ts`): an outside agent is its account and its `agent_name`,
   not the name alone, so two people's "Claude" on a shared canvas are two agents with their own
