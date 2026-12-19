@@ -120,6 +120,7 @@ export const stage: Catalog['stage'] = {
   post: 'Отправить',
   agentStopped: '{name} · остановлено',
   waitingFor: 'ждём {name}',
+  handedTo: 'передано {name}',
   agentDidNotFinish: 'Агент не завершил работу.',
   retry: 'Повторить',
   replyAskAgent: 'Ответить… (@doop для вызова агента)',

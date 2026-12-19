@@ -127,6 +127,7 @@ export const stage = {
   post: 'Post',
   agentStopped: '{name} stopped',
   waitingFor: 'waiting for {name}',
+  handedTo: 'handed to {name}',
   agentDidNotFinish: 'The agent did not finish.',
   retry: 'Retry',
   replyAskAgent: 'Reply… (@doop to ask the agent)',

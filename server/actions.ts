@@ -74,6 +74,7 @@ export {
   type RepoImportInput,
   isOutsideCard,
   addQueuedCard,
+  externalInPipeline,
   type CardSubmission,
   planSubmission,
   startSubmission,

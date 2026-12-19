@@ -2,13 +2,14 @@ import { findMentions, type Mentionable, type ResolvedMentions } from '../../sha
 import { nanoid } from 'nanoid'
 import { atomic, recordUndo } from '../journal.ts'
 import { store } from '../store.ts'
-import { DEFAULT_ROLE_NAME, mentionedRole, mentionedRoles, mentionsFor } from '../../shared/agents.ts'
+import { defaultRole, mentionedRole, mentionedRoles, mentionsFor } from '../../shared/agents.ts'
 import { canvasPages } from '../../shared/pages.ts'
 import { canEditComment, isCanvasComment, type CommentAnchorInput } from '../../shared/comments.ts'
 import type { ActorKind, ElementComment, Frame } from '../../shared/types.ts'
 import { broadcast, stored, emitEvent, kickResident, edit, logActivity, resolveActor } from './effects.ts'
 import { captureDecision } from './memory.ts'
 import { canvasRoster, addressee } from './routing.ts'
+import { addressedAgent } from '../../shared/webhooks.ts'
 import {
   loadComments,
   locateComment,
@@ -254,9 +255,10 @@ function postComment(
         : `commented on the canvas: “${excerpt}”`,
     frame?.id,
   )
-  if (comment.forAgent) {
+  if (comment.forAgent && !mentioned?.external) {
     /* @Doop mention: the resident agent picks it up instantly (no-op without
-       an API key). Dynamic import: resident depends on this module. */
+       an API key). Dynamic import: resident depends on this module. An
+       external agent's mention is left to its webhook below. */
     kickResident(canvasId)
   }
   emitEvent(canvasId, {
@@ -264,6 +266,7 @@ function postComment(
     comment,
     frame,
     actorKind: kind,
+    ...(mentioned ? { addressed: addressedAgent(mentioned) } : {}),
     ...(mentions?.ids.length ? { mentions: mentions.ids } : {}),
   })
   return comment
@@ -297,7 +300,7 @@ export function takeAgentCommentsFor(
       !c.claimedBy &&
       !c.failedAt &&
       !c.resolvedAt &&
-      (addressee(c.targetAgent, roster) ?? DEFAULT_ROLE_NAME) === agentName &&
+      (addressee(c.targetAgent, roster) ?? defaultRole(roster).name) === agentName &&
       (payer === undefined || (c.fromUserId ?? '') === payer),
   )
   for (const c of pending) {

@@ -188,6 +188,7 @@ export const panels: Catalog['panels'] = {
   promptSend: 'Отправить',
   promptSent: 'Doop Agent в работе. Следите за холстом',
   promptAlreadyQueued: 'Этот запрос уже в очереди или выполняется.',
+  promptSentAsComment: 'Отправлено {name} комментарием на холсте.',
   promptSignedOut: 'Сеанс {name} истёк. Подключитесь снова для работы агента.',
   promptReconnect: 'Подключить снова',
   modelAria: 'Модель — {label}',

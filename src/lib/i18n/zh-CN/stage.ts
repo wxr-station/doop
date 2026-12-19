@@ -127,6 +127,7 @@ export const stage: Catalog['stage'] = {
   post: '发布',
   agentStopped: '{name} 已停止',
   waitingFor: '正在等待 {name}',
+  handedTo: '已交给 {name}',
   agentDidNotFinish: 'Agent 未能完成任务。',
   retry: '重试',
   replyAskAgent: '回复…（输入 @doop 询问 Agent）',

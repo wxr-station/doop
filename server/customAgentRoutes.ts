@@ -4,15 +4,18 @@ import {
   parseBuiltInAgentPatch,
   parseCustomAgentInput,
   parseCustomAgentPatch,
+  parseDefaultAgent,
   type AgentScope,
 } from '../shared/customAgents.ts'
 import {
   AgentInputError,
   createCustomAgent,
   deleteCustomAgent,
+  getDefaultAgent,
   listBuiltInAgents,
   listCustomAgents,
   resetBuiltInAgent,
+  setDefaultAgent,
   updateBuiltInAgent,
   updateCustomAgent,
 } from './customAgents.ts'
@@ -69,6 +72,7 @@ customAgentsRouter.post('/', async (req, res) => {
     captureFeature(userId, 'custom_agent_created', 'ui', {
       scope: 'workspaceId' in scope ? 'workspace' : 'personal',
       reviewer: input.value.reviewer,
+      external: input.value.external,
     })
     res.json(agent)
   } catch (e) {
@@ -144,6 +148,28 @@ customAgentsRouter.delete('/builtin/:id', async (req, res) => {
     if (!agent) return res.status(404).json({ error: 'agent not found' })
     announce(scope, userId)
     res.json(agent)
+  } catch (e) {
+    failed(res, e, 'update')
+  }
+})
+
+/* the agent work addressed to no one goes to: { agent: <built-in id or handle> } */
+customAgentsRouter.get('/default', (req, res) => {
+  const scope = scopeOf(req, res)
+  if (scope) res.json({ agent: getDefaultAgent(scope, req.user!.id) })
+})
+
+customAgentsRouter.put('/default', async (req, res) => {
+  const scope = scopeOf(req, res)
+  if (!scope) return
+  const picked = parseDefaultAgent(req.body)
+  if (!picked.ok) return res.status(400).json({ error: picked.error })
+  const userId = req.user!.id
+  try {
+    const agent = await setDefaultAgent(scope, userId, picked.value, () => canUseAgentScope(scope, userId))
+    announce(scope, userId)
+    captureFeature(userId, 'default_agent_set', 'ui', { builtIn: agent === 'doop' })
+    res.json({ agent })
   } catch (e) {
     failed(res, e, 'update')
   }

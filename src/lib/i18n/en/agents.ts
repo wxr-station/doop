@@ -7,11 +7,15 @@ export const agents = {
     'Switch off the built-in agents you do not need, change how they work, or add your own. People reach an agent by @mentioning it in a comment or in the prompt box, and automations can hand it a step.',
   builtIn: 'Built in',
   builtInNote:
-    'An agent that is off leaves the mention list and the automation steps; work waiting on it goes to Doop.',
+    'An agent that is off leaves the mention list and the automation steps; work waiting on it goes to the default agent.',
   off: 'Off',
   edited: 'Edited',
   toggle: 'Use {name}',
-  defaultStaysOn: 'Doop stays on: work addressed to no one goes to it.',
+  defaultStaysOn: '{name} is the default agent and stays: pick another default first.',
+  defaultAgent: 'Default agent',
+  defaultAgentNote:
+    'Gets the work addressed to no one: a prompt without an @mention, and work for an agent that is off.',
+  default: 'Default',
   builtInLede:
     'Change how this built-in agent works for this team. Your instructions replace the ones it ships with; Reset brings those back.',
   reset: 'Reset to default',
@@ -33,7 +37,7 @@ export const agents = {
   saveFailed: 'The agent could not be saved. Try again.',
   removeTitle: 'Remove {name}?',
   removeDescription:
-    'It stops answering @mentions and leaves the automation step picker. Work still waiting on it goes to Doop, and what it already did stays.',
+    'It stops answering @mentions and leaves the automation step picker. Work still waiting on it goes to the default agent, and what it already did stays.',
   addTitle: 'Add a custom agent',
   editTitle: 'Edit {name}',
   formLede: 'A specialist on the Doop Agent team. Its instructions are added to the agent’s prompt whenever it runs.',
@@ -48,10 +52,15 @@ export const agents = {
     'You are the SEO reviewer. Check that every page has one clear h1, descriptive headings in order, and copy that names what the page is about…',
   briefHint:
     '{used} / {max} characters. Say what it owns, what it checks and what it must leave alone. Type / to name a skill it applies on every run.',
+  briefHintExternal: '{used} / {max} characters. Optional: what it does, for the people who mention it.',
   color: 'Color',
   reviewer: 'Review pass',
   reviewerHint:
     'It judges existing work and may finish without an edit when the frame already meets its bar. Leave off for an agent that makes things.',
+  external: 'External (handled outside Doop, via webhooks)',
+  externalHint:
+    'Doop does not run it. A mention goes out on the canvas’s comment webhooks with its handle, and the service behind them answers in the thread under its name.',
+  externalBadge: 'External',
   save: 'Save',
   create: 'Add agent',
   saving: 'Saving…',

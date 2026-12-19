@@ -7,7 +7,7 @@ import * as actions from '../actions.ts'
 import { readCommentPeople, resolveCommentMentions, threadAuthorIds } from '../canvasPeople.ts'
 import { refundUnlessDone } from '../chargedWork.ts'
 import * as allowance from '../allowance.ts'
-import { mentionedRole } from '../../shared/agents.ts'
+import { asksResident } from '../../shared/agents.ts'
 import { runCanvasWrite } from '../canvasWrites.ts'
 import { requireCanvas, refuseAgentMention, requireFrame } from '../middleware/canvasAccess.ts'
 import { loadCanvasContent } from '../middleware/canvasLoading.ts'
@@ -27,7 +27,7 @@ export function mountCommentRoutes(app: express.Express): void {
     /* a comment that @mentions a resident agent is a new command to the team,
        so it's metered like a card; plain comments and replies stay free */
     let gate: Awaited<ReturnType<typeof allowance.consumeResidentTask>> | undefined
-    if (mentionedRole(mentions.roleText, actions.canvasRoster(frame.canvasId))) {
+    if (asksResident(mentions.roleText, actions.canvasRoster(frame.canvasId))) {
       gate = await allowance.consumeResidentTask(req.user!.id)
       if (!gate.ok) {
         return res.status(403).json({ error: 'resident_limit', used: gate.used, limit: gate.limit })
@@ -90,7 +90,7 @@ export function mountCommentRoutes(app: express.Express): void {
     const mentions = await resolveCommentMentions(canvas, body, { picked: req.body?.mentions })
     if (await refuseAgentMention(req, res, canvas.id, mentions.roleText)) return
     let gate: Awaited<ReturnType<typeof allowance.consumeResidentTask>> | undefined
-    if (mentionedRole(mentions.roleText, actions.canvasRoster(canvas.id))) {
+    if (asksResident(mentions.roleText, actions.canvasRoster(canvas.id))) {
       gate = await allowance.consumeResidentTask(req.user!.id)
       if (!gate.ok) {
         return res.status(403).json({ error: 'resident_limit', used: gate.used, limit: gate.limit })
@@ -131,7 +131,7 @@ export function mountCommentRoutes(app: express.Express): void {
     if (await refuseAgentMention(req, res, found.canvasId, mentions.roleText)) return
     /* same rule as a fresh comment: only an @mention costs a resident task */
     let gate: Awaited<ReturnType<typeof allowance.consumeResidentTask>> | undefined
-    if (mentionedRole(mentions.roleText, actions.canvasRoster(found.canvasId))) {
+    if (asksResident(mentions.roleText, actions.canvasRoster(found.canvasId))) {
       gate = await allowance.consumeResidentTask(req.user!.id)
       if (!gate.ok) {
         return res.status(403).json({ error: 'resident_limit', used: gate.used, limit: gate.limit })

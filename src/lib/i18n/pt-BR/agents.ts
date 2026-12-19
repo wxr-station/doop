@@ -8,11 +8,14 @@ export const agents: Catalog['agents'] = {
     'Desligue os agentes padrão de que você não precisa, mude como eles trabalham ou adicione os seus. As pessoas chamam um agente com @menção em um comentário ou na caixa de prompt, e automações podem entregar uma etapa a ele.',
   builtIn: 'Padrão',
   builtInNote:
-    'Um agente desligado sai da lista de menções e das etapas de automação; o trabalho que esperava por ele vai para o Doop.',
+    'Um agente desligado sai da lista de menções e das etapas de automação; o trabalho que esperava por ele vai para o agente padrão.',
   off: 'Desligado',
   edited: 'Editado',
   toggle: 'Usar {name}',
-  defaultStaysOn: 'O Doop fica ligado: o trabalho sem destinatário vai para ele.',
+  defaultStaysOn: '{name} é o agente padrão e fica: escolha outro padrão antes.',
+  defaultAgent: 'Agente padrão',
+  defaultAgentNote: 'Recebe o trabalho sem destinatário: um pedido sem @menção e o trabalho de um agente desligado.',
+  default: 'Padrão',
   builtInLede:
     'Mude como este agente padrão trabalha para esta equipe. Suas instruções substituem as originais; Restaurar as traz de volta.',
   reset: 'Restaurar padrão',
@@ -34,7 +37,7 @@ export const agents: Catalog['agents'] = {
   saveFailed: 'Não foi possível salvar o agente. Tente de novo.',
   removeTitle: 'Remover {name}?',
   removeDescription:
-    'Ele deixa de responder a @menções e sai da lista de etapas das automações. O trabalho que ainda esperava por ele vai para o Doop, e o que ele já fez continua.',
+    'Ele deixa de responder a @menções e sai da lista de etapas das automações. O trabalho que ainda esperava por ele vai para o agente padrão, e o que ele já fez continua.',
   addTitle: 'Adicionar um agente personalizado',
   editTitle: 'Editar {name}',
   formLede:
@@ -50,10 +53,15 @@ export const agents: Catalog['agents'] = {
     'Você é o revisor de SEO. Confira se cada página tem um h1 claro, cabeçalhos descritivos em ordem e um texto que diz do que a página trata…',
   briefHint:
     '{used} / {max} caracteres. Diga o que ele cuida, o que verifica e o que deve deixar como está. Digite / para citar uma skill que ele aplica em toda execução.',
+  briefHintExternal: '{used} / {max} caracteres. Opcional: o que ele faz, para quem o menciona.',
   color: 'Cor',
   reviewer: 'Revisão',
   reviewerHint:
     'Ele avalia o trabalho existente e pode terminar sem editar quando o frame já atende ao padrão. Deixe desligado para um agente que cria coisas.',
+  external: 'Externo (tratado fora do Doop, via webhooks)',
+  externalHint:
+    'O Doop não o executa. Uma menção sai nos webhooks de comentários do canvas com o handle dele, e o serviço do outro lado responde na conversa com o nome dele.',
+  externalBadge: 'Externo',
   save: 'Salvar',
   create: 'Adicionar agente',
   saving: 'Salvando…',

@@ -188,6 +188,7 @@ export const panels: Catalog['panels'] = {
   promptSend: 'Enviar',
   promptSent: 'O Doop Agent já está nisso — acompanhe o canvas',
   promptAlreadyQueued: 'Este pedido já está na fila ou em andamento.',
+  promptSentAsComment: 'Enviado a {name} como comentário no canvas.',
   promptSignedOut: 'Seu login no {name} expirou. Reconecte para o agente continuar trabalhando.',
   promptReconnect: 'Reconectar',
 

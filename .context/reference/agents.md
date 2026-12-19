@@ -9,8 +9,8 @@ page: [INDEX.md](INDEX.md).
 - Agent teams (`shared/customAgents.ts`, `server/customAgents.ts`, `server/customAgentRoutes.ts`,
   `src/components/CustomAgents.tsx`): the Doop Agent roster each workspace (Workspace → Agents) and
   each person (Settings → Doop Agent, for their personal canvases) has, the way font libraries split.
-  The six built-in roles of `shared/agents.ts` can be switched off (Doop excepted: unaddressed work
-  goes to it) or edited (color, one-liner, instructions, reviewer flag; Reset undoes the edits and
+  The six built-in roles of `shared/agents.ts` can be switched off (the team's default agent excepted:
+  unaddressed work goes to it) or edited (color, one-liner, instructions, reviewer flag; Reset undoes the edits and
   leaves on/off alone), stored per scope in `agent_overrides` with null for "as shipped". Custom
   agents are `AgentRole`s with `custom: true`: a fixed handle (its role id and its only @mention
   spelling) and name (its presence identity), editable color, one-liner, instructions (up to 2,000
@@ -25,8 +25,22 @@ page: [INDEX.md](INDEX.md).
   @mention there picks the card's pipeline), automation steps (the shared parser keeps the
   candidate ids, `narrowStepRoles` picks the canvas's first real one on save, and the step's canvas
   is checked again when it runs) and `get_canvas` (`customAgents`) read it. Work left for an agent
-  that is deleted or off goes to Doop. Routes: `/api/agents` and `/api/agents/builtin`
-  (`?workspace=`, members only). Tests: `customAgents.test.ts`, `customAgents.server.test.ts`.
+  that is deleted or off goes to the default agent. Routes: `/api/agents`, `/api/agents/builtin` and
+  `/api/agents/default` (`?workspace=`, members only). Tests: `customAgents.test.ts`, `customAgents.server.test.ts`,
+  `customAgentsExternal.server.test.ts`.
+- Default agent (`agent_team_settings.default_agent`, migration 0089): the agent work addressed to no one goes to
+  (a composer prompt without an @mention, an empty pipeline, work for an agent that is off or deleted), picked in
+  the team card from the agents switched on, an external one included; no row is Doop. `rosterFor` marks it
+  `isDefault` and `defaultRole(roster)` reads it everywhere the code used to name Doop. The default cannot be
+  switched off or removed, so Doop can be switched off once another agent is the default.
+- External agents (`custom_agents.external`, migration 0089): a custom agent handled outside Doop. It keeps its
+  handle, color, chip and place in the mention list, may go without instructions, and the resident never runs it
+  (`pendingWorkAgents` leaves it out, `runAgent` refuses it). A comment that @mentions it stays `forAgent` and
+  unclaimed (the thread reads "handed to <name>"), costs no resident task, and goes out on the comment webhooks
+  with `addressed: { handle, name, external }` (`AddressedAgent`, `shared/webhooks.ts`; null when no agent is
+  mentioned). It takes no cards (the cards route answers 400 with `agent`); the composer posts a prompt for it as
+  a canvas comment instead. The outside worker answers as it with `agent_name` set to its name over MCP
+  (`reply_to_comment`, `set_status`, `resolve_comment`) or the comments API, which gives it its presence.
 - Agent identity (`shared/agentIdentity.ts`): an outside agent is its account and its `agent_name`,
   not the name alone, so two people's "Claude" on a shared canvas are two agents with their own
   presence and tasks. `mcpAgentKey` hashes the two into the opaque `agentKey` on the `Actor`, the

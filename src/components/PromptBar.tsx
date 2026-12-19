@@ -19,8 +19,10 @@ import { navigate } from '../lib/navigate'
 import { useSkillMenu } from './SkillMenu'
 import { currentRunnerPick, useRunnerPick } from '../lib/runnerPick'
 import { resolveRunnerPick } from '../../shared/agentRunner'
-import { AGENT_ROLES, DEFAULT_ROLE_ID, mentionedRoles } from '../../shared/agents'
+import { AGENT_ROLES, defaultRole, mentionedRoles, mentionsFor, type AgentRole } from '../../shared/agents'
 import { LayerKindIcon } from './LayerKindIcon'
+import { useCamera } from '../lib/camera'
+import { canvasPages } from '../../shared/pages'
 import { findLayer, layerName, layerTreeOf } from '../lib/layers'
 import type { CardScope, CardTarget } from '../../shared/types'
 import { exceedsCardTargetLimit, MAX_CARD_TARGETS, scopeFromTargets } from '../../shared/cardScope'
@@ -108,6 +110,52 @@ function setSend(send: ComposerSend | null) {
 }
 
 /**
+ * A prompt for an external agent, posted as a canvas comment that @mentions
+ * it: beside the frame the prompt was scoped to, else in the middle of the
+ * view. Doop does not run such an agent, so the comment's webhook delivery
+ * is the request (shared/webhooks.ts `AddressedAgent`).
+ */
+async function sendAsComment(
+  canvasId: string,
+  text: string,
+  files: File[],
+  scope: CardScope | undefined,
+  agent: AgentRole,
+): Promise<void> {
+  const store = useStore.getState()
+  const canvas = store.canvas
+  if (!canvas) return
+  const frame = scope && canvas.frames.find((f) => f.id === scope.frameId)
+  const pageId = frame?.pageId ?? store.activePageId ?? canvasPages(canvas)[0]?.id
+  if (!pageId) return
+  const { viewport } = useCamera.getState()
+  const at = frame
+    ? { x: frame.x + frame.width + 24, y: frame.y }
+    : {
+        x: (window.innerWidth / 2 - viewport.x) / viewport.zoom,
+        y: (window.innerHeight / 2 - viewport.y) / viewport.zoom,
+      }
+  const mentioned = mentionsFor(agent).some((m) => new RegExp(`@+${m}\\b`, 'i').test(text))
+  setSend({ canvasId, status: 'busy' })
+  try {
+    /* attachments land on the canvas as reference frames, as for a card */
+    if (files.length) await uploadImageFrames(canvasId, files, { fallbackName: 'Attached image' })
+    await api.addCanvasComment(canvasId, { pageId, ...at, text: mentioned ? text : `@${agent.id} ${text}` })
+    posthog.capture('prompt_bar_sent_as_comment')
+    store.setComposerDraft(canvasId, '')
+    store.pushNotice(translate('panels.promptSentAsComment', { name: agent.name }))
+    setSend(null)
+  } catch (err) {
+    setSend({
+      canvasId,
+      status: 'error',
+      message: err instanceof Error ? err.message : translate('panels.promptSendFailed'),
+      at: Date.now(),
+    })
+  }
+}
+
+/**
  * The send itself, detached from the component: the composer unmounts with
  * its tab, and a send that fails after the user switched away must still
  * report back when the tab returns. Progress and outcome go to the store;
@@ -124,6 +172,11 @@ async function sendPrompt(args: {
   const { canvasId, text, files, scope, allowance } = args
   const store = useStore.getState()
   if (store.composerSend?.status === 'busy') return
+  /* an agent handled outside Doop takes no cards: what it is asked goes out
+     as a comment, on the canvas's comment webhooks */
+  const team = store.canvas?.team ?? AGENT_ROLES
+  const addressed = mentionedRoles(text, team)[0] ?? defaultRole(team)
+  if (addressed.external) return sendAsComment(canvasId, text, files, scope, addressed)
   /* Check before uploading files when the allowance looks exhausted. Text alone
      can go straight to the server, which can recognise work already in progress
      even when the last free task was just spent. */
@@ -152,7 +205,7 @@ async function sendPrompt(args: {
     const card = await api.addCard(
       canvasId,
       text,
-      mentioned.length > 0 ? mentioned : [DEFAULT_ROLE_ID],
+      mentioned.length > 0 ? mentioned : [defaultRole(team).id],
       refFrames.map((f) => f.id),
       scope,
       runner,

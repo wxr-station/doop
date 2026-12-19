@@ -184,6 +184,7 @@ export const panels: Catalog['panels'] = {
   promptSend: '发送',
   promptSent: 'Doop Agent 已开始处理——请留意画布变化',
   promptAlreadyQueued: '此请求已在排队或处理中。',
+  promptSentAsComment: '已作为画布评论发送给 {name}。',
   promptSignedOut: '你的 {name} 登录已过期，请重新连接以让 Agent 继续工作。',
   promptReconnect: '重新连接',
 

@@ -23,6 +23,13 @@ export interface AgentRole {
   /** a built-in agent whose instructions its team rewrote: the resident sets
    *  them apart as it does a custom agent's (shared/customAgents.ts) */
   briefByTeam?: boolean
+  /** handled outside Doop (shared/customAgents.ts): the resident never runs
+   *  it; work addressed to it goes out on the canvas's webhooks, and the
+   *  outside worker answers under its name over MCP or the API */
+  external?: boolean
+  /** the agent its team picked to take work addressed to no one; at most one
+   *  per roster, and none means the built-in default (`defaultRole`) */
+  isDefault?: boolean
 }
 
 /** The agents one canvas has: the built-in team, then the custom agents of its
@@ -98,6 +105,17 @@ export function rosterWith(custom: readonly AgentRole[] | undefined): Roster {
   return custom?.length ? [...AGENT_ROLES, ...custom] : AGENT_ROLES
 }
 
+/** The agent work addressed to no one goes to: the one its team picked, else
+ *  Doop. The built-in Doop stands in should a roster have neither. */
+export function defaultRole(roster: Roster): AgentRole {
+  return roster.find((r) => r.isDefault) ?? roster.find((r) => r.id === DEFAULT_ROLE_ID) ?? AGENT_ROLES[0]!
+}
+
+/** Whether the agent working under this name is handled outside Doop. */
+export function isExternalAgentName(name: string | undefined, roster: Roster): boolean {
+  return !!roleByAgentName(name, roster)?.external
+}
+
 export function roleById(id: string | undefined, roster: Roster): AgentRole | undefined {
   return id ? roster.find((r) => r.id === id) : undefined
 }
@@ -109,9 +127,10 @@ export function roleByAgentName(name: string | undefined, roster: Roster): Agent
 }
 
 /** The name a role id works under. An id the roster no longer has (a custom
- *  agent deleted while a card waited on it) falls to the default agent. */
+ *  agent deleted while a card waited on it, a built-in switched off) falls to
+ *  the default agent. */
 export function roleName(id: string | undefined, roster: Roster = AGENT_ROLES): string {
-  return roleById(id, roster)?.name ?? DEFAULT_ROLE_NAME
+  return roleById(id, roster)?.name ?? defaultRole(roster).name
 }
 
 /** Keep only real role ids, in order, without repeats. Empty input = default. */
@@ -122,7 +141,7 @@ export function normalizePipeline(ids: unknown, roster: Roster): string[] {
     const id = String(raw)
     if (roleById(id, roster) && !out.includes(id)) out.push(id)
   }
-  return out.length > 0 ? out.slice(0, roster.length) : [DEFAULT_ROLE_ID]
+  return out.length > 0 ? out.slice(0, roster.length) : [defaultRole(roster).id]
 }
 
 /** Every spelling that addresses a role in a comment: @doop, @UXLead, @ux…
@@ -172,4 +191,12 @@ const JOB_WORKERS = new Set([STORYBOOK_WORKER, ...optionalJobWorkers].map((name)
 
 export function isJobWorker(name: string | undefined): boolean {
   return !!name && JOB_WORKERS.has(name.toLowerCase())
+}
+
+/** Whether a piece of text asks a resident agent for work, which is metered
+ *  like a card: its first @mention is an agent Doop runs, not one handled
+ *  outside it (`external`), which costs Doop nothing. */
+export function asksResident(text: string, roster: Roster): boolean {
+  const role = mentionedRole(text, roster)
+  return !!role && !role.external
 }

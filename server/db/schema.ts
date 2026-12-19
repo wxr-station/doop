@@ -747,6 +747,8 @@ export const customAgents = pgTable(
     blurb: text('blurb').notNull(),
     brief: text('brief').notNull(),
     reviewer: boolean('reviewer').notNull().default(false),
+    /** handled outside Doop: its mentions go out on webhooks, never to the resident */
+    external: boolean('external').notNull().default(false),
     createdBy: text('created_by').notNull(),
     createdAt: bigint('created_at', { mode: 'number' }).notNull(),
     updatedAt: bigint('updated_at', { mode: 'number' }).notNull(),
@@ -794,6 +796,17 @@ export const agentOverrides = pgTable(
   },
   (t) => [primaryKey({ columns: [t.scope, t.roleId] })],
 )
+
+/** A workspace's or a person's choices about its agent team as a whole:
+ *  `default_agent` is the agent work addressed to no one goes to (a built-in
+ *  id or a custom handle); no row, or null, is Doop. `scope` as in
+ *  `custom_agents`. */
+export const agentTeamSettings = pgTable('agent_team_settings', {
+  scope: text('scope').primaryKey(),
+  defaultAgent: text('default_agent'),
+  updatedBy: text('updated_by').notNull(),
+  updatedAt: bigint('updated_at', { mode: 'number' }).notNull(),
+})
 
 /** Named design docs per canvas (brand rules, style recipes) — markdown
  *  written mostly for agents. Small and cold-path; hydrated with the canvas. */

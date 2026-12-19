@@ -1,6 +1,6 @@
 import { store } from '../store.ts'
 import * as persist from '../db/persist.ts'
-import { DEFAULT_ROLE_NAME } from '../../shared/agents.ts'
+import { defaultRole, isExternalAgentName } from '../../shared/agents.ts'
 import { runnerKey, type RunnerPick } from '../../shared/agentRunner.ts'
 import { tasksNow, feedbackNow, onTasks } from './taskLog.ts'
 import { canvasRoster, addressee, stageAgent } from './routing.ts'
@@ -25,13 +25,14 @@ function pendingWorkAgentsNow(canvasId: string): string[] {
     /* feedback still waiting for the outside agent whose work it is about is
        no resident's yet: addTaskFeedback wakes them when the wait is over */
     if (!f.deliveredAt && !f.failedAt && !awaitingOwner(f, now))
-      add(addressee(f.targetAgent, roster) ?? DEFAULT_ROLE_NAME)
+      add(addressee(f.targetAgent, roster) ?? defaultRole(roster).name)
   }
   for (const c of [...loadedComments(canvasId)].reverse()) {
     if (c.forAgent && !c.claimedBy && !c.failedAt && !c.resolvedAt)
-      add(addressee(c.targetAgent, roster) ?? DEFAULT_ROLE_NAME)
+      add(addressee(c.targetAgent, roster) ?? defaultRole(roster).name)
   }
-  return names
+  /* an external agent's work goes out on webhooks; no resident runs it */
+  return names.filter((name) => !isExternalAgentName(name, roster))
 }
 
 /** Of these canvases, the ones where a resident agent may find work: a card, feedback or an agent
@@ -108,7 +109,7 @@ function oldestWork(canvasId: string, agentName: string, passOver: (work: NextWo
       !c.claimedBy &&
       !c.failedAt &&
       !c.resolvedAt &&
-      (addressee(c.targetAgent, roster) ?? DEFAULT_ROLE_NAME) === agentName
+      (addressee(c.targetAgent, roster) ?? defaultRole(roster).name) === agentName
     ) {
       consider(c.at, c.fromUserId, undefined)
     }

@@ -407,6 +407,7 @@ export function payloadFor(event: CanvasEvent): Record<string, unknown> {
         actor: { name: event.comment.from, kind: event.actorKind },
         comment: publicComment(event.comment),
         frame: event.frame ? publicFrame(event.frame) : null,
+        addressed: event.addressed ?? null,
       }
     case 'comment.resolved':
       return {
