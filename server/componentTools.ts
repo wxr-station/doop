@@ -84,6 +84,7 @@ const renderedSchema = z
       .describe('Root attribute → prop, e.g. {"data-variant": "variant", "aria-pressed": "pressed"}'),
   })
   .refine((marker) => !!marker.classes?.length || !!marker.attribute, 'name classes or an attribute')
+  .refine((marker) => !marker.attribute || marker.value !== undefined, 'an attribute needs the value naming it')
   .describe(
     'How it shows up in an app’s rendered HTML, so a Storybook import of the app’s screens writes it there as an instance of this component',
   )

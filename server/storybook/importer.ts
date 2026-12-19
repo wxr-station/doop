@@ -327,10 +327,6 @@ async function writeComponent(
         ],
       },
     }
-  /* a sync not told the library's convention (the import section's Sync now) keeps the marker
-     an earlier import read */
-  const rendered = mineActive?.code?.rendered
-  if (built.code && !built.code.rendered && rendered) built.code = { ...built.code, rendered }
   const input = mineActive
     ? {
         component: mineActive.id,
@@ -461,7 +457,9 @@ export async function runStorybookImport(input: StorybookImportInput): Promise<S
   }
 
   report('Building components', true)
-  const kit = buildKit(captures, input.rendered ? { rendered: input.rendered } : {})
+  /* the library convention this run was given, else the one an earlier import kept (Sync now) */
+  const conventionOf = (title: string) => input.rendered ?? known.get(title)?.rendered
+  const kit = buildKit(captures, { rendered: conventionOf })
   for (const skipped of kit.skipped)
     results.push({
       title: skipped.title,
@@ -520,6 +518,7 @@ export async function runStorybookImport(input: StorybookImportInput): Promise<S
             componentId,
             hash: built.hash,
             fontRenames: Object.fromEntries(fonts.renames),
+            ...(conventionOf(built.title) ? { rendered: conventionOf(built.title) } : {}),
           })
           await recordRun(source.id, { components: [...known.values()] })
         }

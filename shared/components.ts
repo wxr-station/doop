@@ -298,6 +298,9 @@ export interface PartOverride {
   /** The child holds local differences over the props and slot fills assigned by its parent.
    * Older use records replace the entire child assignment. */
   inheritProps?: true
+  /** on an instance's root: it is drawn as captured markup (an app's screen, shared/libraryParts.ts),
+   *  so an enum prop's `data-<prop>` that `attrs` sets or removes stands as `attrs` says */
+  captured?: true
   /** a nested instance shown as another component than the template's (Figma's instance swap):
    *  that component's id. `use` is then that component's state. */
   swap?: string

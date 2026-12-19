@@ -616,16 +616,19 @@ export function kitTokens(captures: ComponentCapture[]): DesignTokenInput[] {
   return [...tokens.values()].sort((a, b) => Number(/\d/.test(a.name)) - Number(/\d/.test(b.name)))
 }
 
-/** `rendered`: how the library marks its components' roots in an app's pages (a library's own
+/** `rendered`: the library convention, by story title: how a library marks its components' roots in an app's pages (its own
  *  import says so), read into each component's `code.rendered` (shared/libraryParts.ts). */
-export function buildKit(captures: ComponentCapture[], options: { rendered?: RenderedConvention } = {}): Kit {
+export function buildKit(
+  captures: ComponentCapture[],
+  options: { rendered?: (title: string) => RenderedConvention | undefined } = {},
+): Kit {
   const tokens = kitTokens(captures)
   const tokenNames = new Set(tokens.map((token) => token.name))
   const components: KitComponent[] = []
   const skipped: Kit['skipped'] = []
   for (const capture of captures) {
     try {
-      const component = buildComponent(capture, tokenNames, options.rendered)
+      const component = buildComponent(capture, tokenNames, options.rendered?.(capture.title))
       if (component.css.length > MAX_COMPONENT_CSS) {
         skipped.push({
           title: capture.title,

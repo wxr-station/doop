@@ -33,7 +33,7 @@ vi.mock('../server/access.ts', () => ({
 vi.mock('../server/store.ts', () => ({
   store: {
     getCanvas: (id: string) => (id === 'c1' ? CANVAS : id === 'c2' ? OTHER : id === 'lib' ? LIBRARY : undefined),
-    canvasIfLoaded: (id: string) => (id === 'c1' ? CANVAS : id === 'c2' ? OTHER : undefined),
+    canvasIfLoaded: (id: string) => (id === 'c1' ? CANVAS : id === 'c2' ? OTHER : id === 'lib' ? LIBRARY : undefined),
     open: async (id: string) => (id === 'c1' ? CANVAS : id === 'c2' ? OTHER : undefined),
   },
 }))

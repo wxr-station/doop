@@ -139,6 +139,12 @@ it('records how a library component marks its root, from its import’s conventi
     classes: ['ui-button'],
     props: { 'data-variant': 'variant', 'data-full': 'full' },
   })
+  /* a run not told the convention (the import section's Sync now) reads the one kept on the source */
+  const again = JSON.parse(
+    await rpc('import_storybook', { canvas_id: libraryId, url: 'http://localhost:6006/', captures: [button] }),
+  ) as { result: StorybookRunResult }
+  expect(again.result.components[0]?.outcome).toBe('unchanged')
+
   const published = await owner.post(`/api/canvases/${libraryId}/library/publish`, {})
   expect(published.status, await published.clone().text()).toBe(200)
 })

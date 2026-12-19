@@ -627,10 +627,10 @@ function markRoot(
   setAttr(root, DOOP_ATTR.id, instanceId)
   for (const prop of def.props) {
     if (prop.type !== 'enum') continue
-    /* the root's data-<prop> set or taken off by an override stays as the override says (an absent
-       one reads back that way, `diffAttrs`): an instance drawn as captured markup (shared/libraryParts.ts)
-       whose page CSS reads the attribute as the app wrote it, `[data-full]` on a boolean */
-    if (rootPart?.attrs && Object.hasOwn(rootPart.attrs, `data-${prop.name}`)) continue
+    /* an instance drawn as captured markup (shared/libraryParts.ts) keeps the root's data-<prop> as
+       the app wrote it, set or absent, for page CSS that reads it (`[data-full]` on a boolean). Only
+       there: a missing data-<prop> read back from any other instance (`diffAttrs`) is stamped again */
+    if (rootPart?.captured && rootPart.attrs && Object.hasOwn(rootPart.attrs, `data-${prop.name}`)) continue
     const value = propValue(def, overrides, prop.name)
     if (value !== undefined) setAttr(root, `data-${prop.name}`, value)
   }

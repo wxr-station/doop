@@ -43,7 +43,7 @@ function instancesAround(html: string, elementId: string): [string, string | und
 
 /** The component behind an instance, as a delivery names it. */
 function described(canvasId: string, componentId: string, instanceId: string | undefined): CommentComponent | null {
-  const def = findComponent(store.getCanvas(canvasId)?.components ?? [], componentId)
+  const def = findComponent(store.canvasIfLoaded(canvasId)?.components ?? [], componentId)
   if (!def) return null
   const source = def.source?.library ? def.source : undefined
   return {
@@ -53,7 +53,7 @@ function described(canvasId: string, componentId: string, instanceId: string | u
     library: source
       ? {
           canvasId: source.canvasId,
-          canvasName: store.getCanvas(source.canvasId)?.name ?? null,
+          canvasName: store.canvasIfLoaded(source.canvasId)?.name ?? null,
           componentId: source.componentId,
           url: `${canvasLink(source.canvasId)}?component=${encodeURIComponent(source.componentId)}`,
         }

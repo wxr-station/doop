@@ -1,5 +1,5 @@
 import { parseFragment, serialize, serializeOuter, type DefaultTreeAdapterTypes as Tree } from 'parse5'
-import { USE_TAG, type ComponentProp, type RenderedMarker } from './components.ts'
+import { USE_TAG, type ComponentProp, type PartOverride, type RenderedMarker } from './components.ts'
 import { escapeAttr } from './componentEngine.ts'
 import { DOOP_ATTR, DOOP_ATTR_PREFIX } from './doopAttrs.ts'
 import type { ComponentCapture } from './storybookAcquire.ts'
@@ -17,7 +17,10 @@ import type { ComponentCapture } from './storybookAcquire.ts'
  * the root's tag and attributes, and its children whole. It renders the captured element exactly,
  * so the screen stays pixel-identical, while it is still an instance of the library component:
  * its props are set, "Go to main component" opens the library, and comments know where it comes
- * from. A part that cannot be written that way stays flat and is listed with the reason.
+ * from. It is a capture, though: its look is the overrides, so changing a prop in Doop, or a newer
+ * publication of the library, does not restyle it (resetting its overrides gives the library's
+ * own rendering); the app's next push brings what the app draws then. A part that cannot be
+ * written that way stays flat and is listed with the reason.
  */
 
 type Element = Tree.Element
@@ -41,6 +44,7 @@ export interface RenderedConvention {
 }
 
 const NOT_PROPS = new Set(['class', 'style', 'id'])
+const MODIFIER = /--|__/
 
 /** A prop's value as a root attribute shows it: equal, or present (not "false") for a boolean. */
 function shows(prop: BooleanLike, value: string, attribute: string | undefined): boolean {
@@ -93,9 +97,13 @@ export function renderedMarkerOf(
   const marker: RenderedMarker = {}
   const prefix = convention.classPrefix
   if (prefix) {
-    const classes = classesOf(base).filter(
+    const shared = classesOf(base).filter(
       (cls) => cls.startsWith(prefix) && roots.every((root) => classesOf(root).includes(cls)),
     )
+    /* a modifier (`ui-button--md`, `ui-card__body`) can look constant only because no control
+       varies it: the block classes name the component, and with none the shortest does */
+    const blocks = shared.filter((cls) => !MODIFIER.test(cls))
+    const classes = blocks.length ? blocks : [...shared].sort((a, b) => a.length - b.length).slice(0, 1)
     if (classes.length) marker.classes = classes
   }
   const attribute = convention.attribute
@@ -130,7 +138,7 @@ export interface LibraryPart {
   marker: RenderedMarker
 }
 
-export interface LibraryPartsResult {
+interface LibraryPartsResult {
   html: string
   /** library component id → how many of its parts became instances */
   used: Map<string, number>
@@ -141,7 +149,8 @@ export interface LibraryPartsResult {
 const specificity = (marker: RenderedMarker) => (marker.classes?.length ?? 0) + (marker.attribute ? 1 : 0)
 
 function wears(el: Element, marker: RenderedMarker): boolean {
-  if (marker.attribute && attrOf(el, marker.attribute) !== marker.value) return false
+  /* an attribute marks only with its value: present alone, every component would wear it */
+  if (marker.attribute && (marker.value === undefined || attrOf(el, marker.attribute) !== marker.value)) return false
   if (marker.classes?.length) {
     const classes = classesOf(el)
     if (!marker.classes.every((cls) => classes.includes(cls))) return false
@@ -186,17 +195,27 @@ function instanceOf(el: Element, part: LibraryPart, children: string): { markup:
     const value = propValue(prop, attrOf(el, attribute))
     if (value !== undefined) props[prop.name] = value
   }
-  /* the root as captured: its attributes over the template's (the engine leaves an enum prop's
-     data-<prop> as an override says, so `[data-full]` reads what the app wrote), the template's
-     others taken off */
+  /* the root as captured: its attributes over the template's, the template's others taken off.
+     An enum prop's data-<prop> is the engine's to write while it says what was captured; where it
+     does not (`data-full=""`, or none at all, read by a `[data-full]` rule) the captured one stands,
+     which the root override's `captured` lets it (shared/componentEngine.ts `markRoot`) */
   const attrs: Record<string, string | null> = {}
   for (const prop of part.props) if (prop.type === 'enum') attrs[`data-${prop.name}`] = null
   for (const attr of el.attrs) attrs[attr.name] = attr.value
+  const stamped = new Set<string>()
+  for (const prop of part.props) {
+    const name = `data-${prop.name}`
+    if (prop.type !== 'enum') continue
+    stamped.add(name)
+    if (attrs[name] === (props[prop.name] ?? prop.default)) delete attrs[name]
+  }
   for (const attr of root.attrs)
-    if (!attr.name.startsWith(DOOP_ATTR_PREFIX) && !(attr.name in attrs)) attrs[attr.name] = null
-  const override = {
+    if (!attr.name.startsWith(DOOP_ATTR_PREFIX) && !stamped.has(attr.name) && !(attr.name in attrs))
+      attrs[attr.name] = null
+  const override: PartOverride = {
     attrs,
     html: children,
+    captured: true,
     ...(el.tagName !== root.tagName ? { tag: el.tagName } : {}),
   }
   let tag = `<${USE_TAG} component="${escapeAttr(part.id)}"`

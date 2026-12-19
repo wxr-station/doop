@@ -76,6 +76,16 @@ describe('the marker a library component is recognised by', () => {
     })
   })
 
+  it('leaves out a modifier class no control happened to vary', () => {
+    const fixed: ComponentCapture = {
+      ...buttonCapture,
+      props: [],
+      base: story('<button class="ui-button ui-button--md ui-icon-button">Go</button>'),
+      variants: [],
+    }
+    expect(renderedMarkerOf(fixed, { classPrefix: 'ui-' })).toEqual({ classes: ['ui-button', 'ui-icon-button'] })
+  })
+
   it('is nothing when the root carries no mark of the convention', () => {
     expect(renderedMarkerOf(buttonCapture, { classPrefix: 'x-' })).toBeUndefined()
   })
@@ -208,6 +218,26 @@ describe('a screen’s library parts as instances', () => {
     const result = useLibraryParts(bound, parts)
     expect(result.html).toBe(bound)
     expect(result.flat[0]?.reason).toContain('binds a prop')
+  })
+
+  it('never takes an attribute marker without its value', () => {
+    const loose = partOf(card, { attribute: 'data-component' })
+    expect(useLibraryParts('<main><div><p>x</p></div></main>', [loose]).used.size).toBe(0)
+  })
+
+  it('stamps an enum prop again on any instance not drawn as captured', () => {
+    const plain =
+      '<doop-use component="cbutton000" variant="ghost" overrides="{&quot;r0&quot;:{&quot;attrs&quot;:{&quot;data-variant&quot;:null}}}"></doop-use>'
+    expect(expand(plain).out).toContain('data-variant="ghost"')
+  })
+
+  it('leaves an enum prop to the engine where the capture says the same', () => {
+    const result = useLibraryParts(
+      '<main><button class="ui-button" data-variant="ghost" data-full="false" data-pressed="false">Go</button></main>',
+      parts,
+    )
+    expect(result.html).not.toContain('&quot;data-variant&quot;')
+    expect(result.html).toContain('&quot;captured&quot;:true')
   })
 
   it('says when two library components are marked alike', () => {
