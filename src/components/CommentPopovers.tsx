@@ -10,7 +10,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { colorFor, type ElementComment } from '../../shared/types'
-import { DEFAULT_ROLE_NAME } from '../../shared/agents'
+import { DEFAULT_ROLE_NAME, defaultRole, isExternalAgentName, type Roster } from '../../shared/agents'
 import { canEditComment } from '../../shared/comments'
 import { api, ApiError } from '../lib/api'
 import { authClient } from '../lib/auth'
@@ -478,8 +478,9 @@ export function CommentComposer({
   )
 }
 
-/** Where an @agent request in the thread stands, or null for a human note. */
-function agentStatus(c: ElementComment, t: Translate): ReactNode {
+/** Where an @agent request in the thread stands, or null for a human note.
+ *  An external agent's request is handed to it, not queued for the resident. */
+function agentStatus(c: ElementComment, t: Translate, roster: Roster): ReactNode {
   const target = c.targetAgent ?? DEFAULT_ROLE_NAME
   if (c.failedAt) return t('stage.agentStopped', { name: target })
   if (c.resolvedAt)
@@ -499,7 +500,9 @@ function agentStatus(c: ElementComment, t: Translate): ReactNode {
   return c.forAgent ? (
     <>
       <SparkIcon size={12} />
-      {t('stage.waitingFor', { name: target })}
+      {isExternalAgentName(target, roster)
+        ? t('stage.handedTo', { name: target })
+        : t('stage.waitingFor', { name: target })}
     </>
   ) : null
 }
@@ -521,6 +524,7 @@ export function CommentThread({
   /* a view link reads the thread; replying and resolving need comment
      access, and re-running an agent needs edit (the server holds both) */
   const canComment = useStore(canCommentOpenCanvas)
+  const roster = useRoster()
   const canEdit = useStore(canEditOpenCanvas)
   const userId = authClient.useSession().data?.user.id
   const [editing, setEditing] = useState<ElementComment | null>(null)
@@ -541,7 +545,7 @@ export function CommentThread({
     >
       <div ref={listRef} className="-mx-1 max-h-[240px] overflow-y-auto px-1">
         {thread.map((c, i) => {
-          const status = agentStatus(c, t)
+          const status = agentStatus(c, t, roster)
           return (
             <div key={c.id} className={cn(i > 0 && 'mt-2 border-t border-line-soft pt-2')}>
               <div className="flex items-center justify-between gap-2 text-label">
@@ -605,7 +609,9 @@ export function CommentThread({
       {canComment && !editing && (
         <ThreadReply
           root={root}
-          placeholder={canEdit ? t('stage.replyAskAgent') : t('stage.replyEllipsis')}
+          placeholder={
+            canEdit ? t('stage.replyAskAgent', { handle: defaultRole(roster).id }) : t('stage.replyEllipsis')
+          }
           onReply={onReply}
           onResolve={onResolve}
         />

@@ -1,3 +1,5 @@
+import type { AgentRole } from './agents.ts'
+
 /** Canvas events an outbound webhook can subscribe to. Names are stable API:
  *  they appear in the X-Doop-Event header and the payload's `type`. */
 export const WEBHOOK_EVENTS = [
@@ -40,4 +42,28 @@ export interface WebhookDeliveryResult {
   ok: boolean
   status: number | null
   error?: string
+}
+
+/**
+ * The agent a comment @mentioned, as `comment.created` and `comment.replied`
+ * deliveries carry it (`addressed`, null when the text mentions no agent).
+ * `external` says Doop's resident will not act on it: the receiver is the
+ * one asked to, and answers in the thread under `name` (MCP
+ * `reply_to_comment`, the comments API), resolving the thread when done.
+ *
+ * Kept an object, not a bare handle, so a later delivery can say more about
+ * the request without a new field per detail: the reply a person picks from
+ * an agent's structured answer (options to choose from, approve or reject)
+ * would come back on the same events, addressed the same way.
+ */
+export interface AddressedAgent {
+  /** what people @mention: a built-in agent's id or a custom agent's handle */
+  handle: string
+  /** the name it works under in presence, tasks and threads */
+  name: string
+  external: boolean
+}
+
+export function addressedAgent(role: Pick<AgentRole, 'id' | 'name' | 'external'>): AddressedAgent {
+  return { handle: role.id, name: role.name, external: !!role.external }
 }

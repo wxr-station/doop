@@ -1,4 +1,5 @@
 import type { Actor, ActorKind, AgentTask, ElementComment, Frame } from '../shared/types.ts'
+import type { AddressedAgent } from '../shared/webhooks.ts'
 
 /**
  * Canvas events, for the things that happen AFTER a mutation has been stored
@@ -12,13 +13,15 @@ import type { Actor, ActorKind, AgentTask, ElementComment, Frame } from '../shar
  */
 export type CanvasEvent =
   /* `frame` is an element comment's frame; a canvas comment has none */
-  /* `mentions`: the people the text @mentions (shared/personMentions.ts) */
+  /* `mentions`: the people the text @mentions (shared/personMentions.ts);
+     `addressed`: the agent it @mentions */
   | {
       type: 'comment.created'
       comment: ElementComment
       frame: Frame | undefined
       actorKind: ActorKind
       mentions?: string[]
+      addressed?: AddressedAgent
     }
   | {
       type: 'comment.replied'
@@ -26,6 +29,7 @@ export type CanvasEvent =
       frame: Frame | undefined
       actorKind: ActorKind
       mentions?: string[]
+      addressed?: AddressedAgent
     }
   /** the root of a thread (or a lone reply) was resolved; `by` is a display name */
   | { type: 'comment.resolved'; comment: ElementComment; frame: Frame | undefined; by: string }

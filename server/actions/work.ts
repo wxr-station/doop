@@ -1,6 +1,6 @@
 import { store } from '../store.ts'
 import * as persist from '../db/persist.ts'
-import { DEFAULT_ROLE_NAME } from '../../shared/agents.ts'
+import { defaultRole, isExternalAgentName, roleByAgentName } from '../../shared/agents.ts'
 import { runnerKey, type RunnerPick } from '../../shared/agentRunner.ts'
 import { tasksNow, feedbackNow, onTasks } from './taskLog.ts'
 import { canvasRoster, addressee, stageAgent } from './routing.ts'
@@ -25,13 +25,14 @@ function pendingWorkAgentsNow(canvasId: string): string[] {
     /* feedback still waiting for the outside agent whose work it is about is
        no resident's yet: addTaskFeedback wakes them when the wait is over */
     if (!f.deliveredAt && !f.failedAt && !awaitingOwner(f, now))
-      add(addressee(f.targetAgent, roster) ?? DEFAULT_ROLE_NAME)
+      add(addressee(f.targetAgent, roster) ?? defaultRole(roster).name)
   }
   for (const c of [...loadedComments(canvasId)].reverse()) {
     if (c.forAgent && !c.claimedBy && !c.failedAt && !c.resolvedAt)
-      add(addressee(c.targetAgent, roster) ?? DEFAULT_ROLE_NAME)
+      add(addressee(c.targetAgent, roster) ?? defaultRole(roster).name)
   }
-  return names
+  /* an external agent's work goes out on webhooks; no resident runs it */
+  return names.filter((name) => !isExternalAgentName(name, roster))
 }
 
 /** Of these canvases, the ones where a resident agent may find work: a card, feedback or an agent
@@ -108,7 +109,7 @@ function oldestWork(canvasId: string, agentName: string, passOver: (work: NextWo
       !c.claimedBy &&
       !c.failedAt &&
       !c.resolvedAt &&
-      (addressee(c.targetAgent, roster) ?? DEFAULT_ROLE_NAME) === agentName
+      (addressee(c.targetAgent, roster) ?? defaultRole(roster).name) === agentName
     ) {
       consider(c.at, c.fromUserId, undefined)
     }
@@ -131,3 +132,44 @@ function nextWorkPayerNow(canvasId: string, agentName: string, skip?: ReadonlySe
 export const pendingWorkAgents = onTasks(pendingWorkAgentsNow)
 export const nextWork = onTasks(nextWorkNow)
 export const nextWorkPayer = onTasks(nextWorkPayerNow)
+
+/** Waiting work that no one will ever take, because it lands on an agent
+ *  handled outside Doop: a card at such an agent's stage (one made for the
+ *  default, by an integration, before the agent became the default), feedback
+ *  for it, and an @mention of an agent since switched off or removed that now
+ *  falls to an external default. Comments that @mention the external agent
+ *  itself are not here: those are handed to it on the webhooks. The resident
+ *  fails these with the reason, so they do not sit queued for good. */
+export interface StuckWork {
+  cards: { id: string; reason: string }[]
+  feedback: { id: string; reason: string }[]
+  comments: { id: string; reason: string }[]
+}
+
+function externalStuckWorkNow(canvasId: string): StuckWork {
+  const stuck: StuckWork = { cards: [], feedback: [], comments: [] }
+  const roster = canvasRoster(canvasId)
+  if (!roster.some((role) => role.external)) return stuck
+  const outside = (name: string) => isExternalAgentName(name, roster)
+  for (const card of tasksNow(canvasId)) {
+    if (!card.queuedBy || card.agentName || card.failedAt || card.endedAt || isOutsideCard(card)) continue
+    const agent = stageAgent(card, roster)
+    if (outside(agent))
+      stuck.cards.push({ id: card.id, reason: `${agent} works outside Doop and takes no cards: ask it in a comment.` })
+  }
+  const now = Date.now()
+  for (const f of feedbackNow(canvasId)) {
+    if (f.deliveredAt || f.failedAt || awaitingOwner(f, now)) continue
+    const agent = addressee(f.targetAgent, roster) ?? defaultRole(roster).name
+    if (outside(agent)) stuck.feedback.push({ id: f.id, reason: `${agent} works outside Doop: ask it in a comment.` })
+  }
+  for (const c of loadedComments(canvasId)) {
+    if (!c.forAgent || c.claimedBy || c.failedAt || c.resolvedAt || !c.targetAgent) continue
+    if (roleByAgentName(c.targetAgent, roster)) continue
+    if (outside(defaultRole(roster).name))
+      stuck.comments.push({ id: c.id, reason: `${c.targetAgent} is no longer on the team: mention another agent.` })
+  }
+  return stuck
+}
+
+export const externalStuckWork = onTasks(externalStuckWorkNow)

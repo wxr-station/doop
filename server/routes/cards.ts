@@ -69,6 +69,11 @@ export function mountCardRoutes(app: express.Express): void {
     if (exceedsCardTargetLimit(req.body?.scope)) {
       return res.status(400).json({ error: `Select up to ${MAX_CARD_TARGETS} targets per prompt` })
     }
+    const outside = actions.externalInPipeline(req.params.id, req.body?.agents)
+    if (outside)
+      return res
+        .status(400)
+        .json({ error: `@${outside.id} works outside Doop: ask it in a comment`, agent: outside.id })
     return submit(req, res, req.params.id, {
       title,
       agents: req.body?.agents,

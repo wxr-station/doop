@@ -74,6 +74,7 @@ export {
   type RepoImportInput,
   isOutsideCard,
   addQueuedCard,
+  externalInPipeline,
   type CardSubmission,
   planSubmission,
   startSubmission,
@@ -104,6 +105,7 @@ export {
   type NextWork,
   workKey,
   pendingWorkAgents,
+  externalStuckWork,
   nextWork,
   nextWorkPayer,
 } from './actions/work.ts'

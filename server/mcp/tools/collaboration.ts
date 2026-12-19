@@ -98,7 +98,7 @@ export function registerCollaborationTools(server: McpServer, ctx: ToolContext):
          metered like a card; plain replies stay free. Mirrors the REST reply
          route so the meter is spent exactly once either way. */
       let gate: Awaited<ReturnType<typeof allowance.consumeResidentTask>> | undefined
-      if (mentioned && ownerId) {
+      if (mentioned && !mentioned.external && ownerId) {
         gate = await allowance.consumeResidentTask(ownerId)
         if (!gate.ok)
           return err(

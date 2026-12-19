@@ -10,7 +10,7 @@ import {
   type RepoScreenRef,
 } from '../../shared/types.ts'
 import { isAgentsTask } from '../../shared/agentIdentity.ts'
-import { DEFAULT_ROLE_ID, normalizePipeline, roleName } from '../../shared/agents.ts'
+import { DEFAULT_ROLE_ID, normalizePipeline, roleById, roleName, type AgentRole } from '../../shared/agents.ts'
 import { parseRunnerPick, runnerKey } from '../../shared/agentRunner.ts'
 import { broadcast, stored, emitEvent, kickResident, edit, logActivity, resolveActor } from './effects.ts'
 import { tasksNow, enqueueCards, onTasks } from './taskLog.ts'
@@ -38,7 +38,10 @@ function planQueuedCardNow(
 ): CardPlan | undefined {
   const clean = title.trim().slice(0, MAX_CARD_CHARS)
   if (!clean || !store.getCanvas(canvasId)) return undefined
-  const pipeline = normalizePipeline(agents, canvasRoster(canvasId))
+  const roster = canvasRoster(canvasId)
+  const pipeline = normalizePipeline(agents, roster)
+  /* an external agent takes no cards: its work reaches it from comments, over webhooks */
+  if (pipeline.some((id) => roleById(id, roster)?.external)) return undefined
   const target = parseCardScope(scope, (id) => store.getFrame(id)?.canvasId === canvasId)
   if (!target && scope && typeof scope === 'object' && 'additionalTargets' in scope) return undefined
   const pick = parseRunnerPick(runner)
@@ -205,7 +208,7 @@ function addRepoCardsNow(canvasId: string, input: RepoImportInput, from: string,
     logActivity(
       canvasId,
       actor,
-      `queued ${what} from ${input.repo} for ${input.outside ? 'their own agent' : roleName(DEFAULT_ROLE_ID)}`,
+      `queued ${what} from ${input.repo} for ${input.outside ? 'their own agent' : roleName(DEFAULT_ROLE_ID, canvasRoster(canvasId))}`,
     )
     if (!input.outside) kickResident(canvasId)
   }
@@ -451,3 +454,12 @@ export const completeCard = onTasks(completeCardNow)
 export const failCard = onTasks(failCardNow)
 export const stopCard = onTasks(stopCardNow)
 export const retryCard = onTasks(retryCardNow)
+
+/** The external agent a card for these agents would go to, if any: such an
+ *  agent takes its work from comments, so the card is refused with a reason. */
+export function externalInPipeline(canvasId: string, agents: unknown): AgentRole | undefined {
+  const roster = canvasRoster(canvasId)
+  return normalizePipeline(agents, roster)
+    .map((id) => roleById(id, roster))
+    .find((role) => role?.external)
+}

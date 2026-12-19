@@ -19,8 +19,18 @@ import { navigate } from '../lib/navigate'
 import { useSkillMenu } from './SkillMenu'
 import { currentRunnerPick, useRunnerPick } from '../lib/runnerPick'
 import { resolveRunnerPick } from '../../shared/agentRunner'
-import { AGENT_ROLES, DEFAULT_ROLE_ID, mentionedRoles } from '../../shared/agents'
+import {
+  AGENT_ROLES,
+  DEFAULT_ROLE_ID,
+  defaultRole,
+  mentionedRoles,
+  mentionsFor,
+  type AgentRole,
+} from '../../shared/agents'
+import { useRoster } from '../hooks/use-roster'
 import { LayerKindIcon } from './LayerKindIcon'
+import { useCamera } from '../lib/camera'
+import { canvasPages } from '../../shared/pages'
 import { findLayer, layerName, layerTreeOf } from '../lib/layers'
 import type { CardScope, CardTarget } from '../../shared/types'
 import { exceedsCardTargetLimit, MAX_CARD_TARGETS, scopeFromTargets } from '../../shared/cardScope'
@@ -108,6 +118,73 @@ function setSend(send: ComposerSend | null) {
 }
 
 /**
+ * A prompt for an external agent, posted as a comment that @mentions it: on
+ * the frame or element the prompt was scoped to (other picked targets and any
+ * attachments named in its text), else on the canvas in the middle of the
+ * view. Doop does not run such an agent, so the comment's webhook delivery is
+ * the request (shared/webhooks.ts `AddressedAgent`).
+ */
+async function sendAsComment(
+  canvasId: string,
+  text: string,
+  files: File[],
+  scope: CardScope | undefined,
+  agent: AgentRole,
+): Promise<void> {
+  const store = useStore.getState()
+  const canvas = store.canvas
+  const pageId = canvas && (store.activePageId ?? canvasPages(canvas)[0]?.id)
+  const frame = scope && canvas?.frames.find((f) => f.id === scope.frameId)
+  if (!canvas || (!frame && !pageId)) {
+    setSend({ canvasId, status: 'error', message: translate('panels.promptSendFailed'), at: Date.now() })
+    return
+  }
+  const mentioned = mentionsFor(agent).some((m) => new RegExp(`@+${m}\\b`, 'i').test(text))
+  setSend({ canvasId, status: 'busy' })
+  try {
+    /* attachments land on the canvas as reference frames, as for a card, and the comment names them */
+    const refs = files.length ? await uploadImageFrames(canvasId, files, { fallbackName: 'Attached image' }) : []
+    const frameName = (id: string) => canvas.frames.find((f) => f.id === id)?.name ?? id
+    const notes = [
+      ...(scope?.additionalTargets ?? []).map(
+        (target) =>
+          `Also: frame “${frameName(target.frameId)}” (${target.frameId})${target.selector ? `, ${target.selector}` : ''}`,
+      ),
+      ...refs.map((ref) => `Attached: frame “${ref.name}” (${ref.id})`),
+    ]
+    const body = [mentioned ? text : `@${agent.id} ${text}`, ...(notes.length ? ['', ...notes] : [])].join('\n')
+    if (frame) {
+      await api.addComment(frame.id, {
+        ...(scope?.selector ? { selector: scope.selector } : {}),
+        snippet: '',
+        text: body,
+        x: 0,
+        y: 0,
+      })
+    } else {
+      const { viewport } = useCamera.getState()
+      await api.addCanvasComment(canvasId, {
+        pageId: pageId!,
+        x: (window.innerWidth / 2 - viewport.x) / viewport.zoom,
+        y: (window.innerHeight / 2 - viewport.y) / viewport.zoom,
+        text: body,
+      })
+    }
+    posthog.capture('prompt_bar_sent_as_comment', { scoped: !!frame, attachments: refs.length })
+    store.setComposerDraft(canvasId, '')
+    store.pushNotice(translate('panels.promptSentAsComment', { name: agent.name }))
+    setSend(null)
+  } catch (err) {
+    setSend({
+      canvasId,
+      status: 'error',
+      message: err instanceof Error ? err.message : translate('panels.promptSendFailed'),
+      at: Date.now(),
+    })
+  }
+}
+
+/**
  * The send itself, detached from the component: the composer unmounts with
  * its tab, and a send that fails after the user switched away must still
  * report back when the tab returns. Progress and outcome go to the store;
@@ -124,6 +201,22 @@ async function sendPrompt(args: {
   const { canvasId, text, files, scope, allowance } = args
   const store = useStore.getState()
   if (store.composerSend?.status === 'busy') return
+  /* an agent handled outside Doop takes no cards: what it is asked goes out
+     as a comment, on the canvas's comment webhooks */
+  const team = store.canvas?.team ?? AGENT_ROLES
+  const asked = mentionedRoles(text, team)
+  const outside = asked.find((role) => role.external)
+  if (outside && asked.length > 1) {
+    setSend({
+      canvasId,
+      status: 'error',
+      message: translate('panels.promptExternalAlone', { handle: outside.id }),
+      at: Date.now(),
+    })
+    return
+  }
+  const addressed = asked[0] ?? defaultRole(team)
+  if (addressed.external) return sendAsComment(canvasId, text, files, scope, addressed)
   /* Check before uploading files when the allowance looks exhausted. Text alone
      can go straight to the server, which can recognise work already in progress
      even when the last free task was just spent. */
@@ -152,7 +245,7 @@ async function sendPrompt(args: {
     const card = await api.addCard(
       canvasId,
       text,
-      mentioned.length > 0 ? mentioned : [DEFAULT_ROLE_ID],
+      mentioned.length > 0 ? mentioned : [defaultRole(team).id],
       refFrames.map((f) => f.id),
       scope,
       runner,
@@ -216,6 +309,8 @@ interface Attachment {
 
 export function PromptBar({ canvasId }: { canvasId: string }) {
   const t = useT()
+  /* the agent a prompt without an @mention goes to: Doop, or the one the team picked */
+  const defaultAgent = defaultRole(useRoster())
   const selectedIds = useStore((s) => s.selectedIds)
   const selectedElements = useStore((s) => s.selectedElements)
   const selectedId = useStore((s) => s.selectedId)
@@ -491,7 +586,9 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
               ? chip.kind === 'frame'
                 ? t('panels.promptPlaceholderFrame')
                 : t('panels.promptPlaceholderElement')
-              : t('panels.promptPlaceholder')
+              : defaultAgent.id === DEFAULT_ROLE_ID
+                ? t('panels.promptPlaceholder')
+                : t('panels.promptPlaceholderAgent', { name: defaultAgent.name })
           }
           {...skillMenu.inputProps}
           onKeyDown={onKeyDown}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CanvasMeta } from '../../shared/types'
 import { clientIntegrations } from '../integrations'
 import { clearsStatus, type FrameStatus } from '../../shared/frameStatuses'
@@ -1306,7 +1306,9 @@ function AgentNode({
   /* one agent per task: a pill picks that role, nothing to un-pick. The
      step's canvas decides which custom agents there are */
   const roles = step.roles
-  const roster = useCanvasRoster(step.canvasId || undefined)
+  /* an agent handled outside Doop takes no steps: its work comes from comments */
+  const team = useCanvasRoster(step.canvasId || undefined)
+  const roster = useMemo(() => team.filter((role) => !role.external), [team])
   /* the step's request names skills like the composer's: the step's canvas has them */
   const promptRef = useRef<HTMLTextAreaElement>(null)
   const skillMenu = useSkillMenu({

@@ -26,6 +26,7 @@ import { Input } from './ui/input'
 import { Modal, ModalActions, ModalLede, ModalSpacer, ModalTitle } from './ui/modal'
 import { Note } from './ui/note'
 import { Pressable } from './ui/pressable'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select'
 import { Switch } from './ui/switch'
 import { Textarea } from './ui/textarea'
 import { cn } from '../lib/utils'
@@ -47,14 +48,21 @@ export function CustomAgents({ workspaceId }: { workspaceId?: string }) {
   const [error, setError] = useState('')
   const [editing, setEditing] = useState<Editing | null>(null)
   const [removing, setRemoving] = useState<CustomAgent | null>(null)
+  /* the agent work addressed to no one goes to; Doop until the team picks another */
+  const [defaultId, setDefaultId] = useState<string>(DEFAULT_ROLE_ID)
 
   useEffect(() => {
     let live = true
-    Promise.all([api.listBuiltInAgents(workspaceId), api.listCustomAgents(workspaceId)]).then(
-      ([team, custom]) => {
+    Promise.all([
+      api.listBuiltInAgents(workspaceId),
+      api.listCustomAgents(workspaceId),
+      api.defaultAgent(workspaceId),
+    ]).then(
+      ([team, custom, picked]) => {
         if (!live) return
         setBuiltIns(team)
         setAgents(custom)
+        setDefaultId(picked.agent)
       },
       (e: unknown) => {
         if (!live) return
@@ -70,6 +78,19 @@ export function CustomAgents({ workspaceId }: { workspaceId?: string }) {
 
   function replaceBuiltIn(agent: BuiltInAgent) {
     setBuiltIns((list) => list?.map((a) => (a.id === agent.id ? agent : a)) ?? null)
+  }
+
+  async function pickDefault(id: string) {
+    setError('')
+    const before = defaultId
+    /* moves at once; a refusal puts it back */
+    setDefaultId(id)
+    try {
+      setDefaultId((await api.setDefaultAgent(id, workspaceId)).agent)
+    } catch (e) {
+      setDefaultId(before)
+      setError(errorMessage(e, t('agents.saveFailed')))
+    }
   }
 
   async function toggle(agent: BuiltInAgent, enabled: boolean) {
@@ -118,6 +139,26 @@ export function CustomAgents({ workspaceId }: { workspaceId?: string }) {
         </CardDescription>
       </CardHeader>
 
+      <CardRow
+        label={t('agents.defaultAgent')}
+        action={
+          <Select value={defaultId} disabled={!builtIns || !agents} onValueChange={(id) => void pickDefault(id)}>
+            <SelectTrigger size="sm" aria-label={t('agents.defaultAgent')}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {[...(builtIns?.filter((a) => a.enabled) ?? []), ...(agents ?? [])].map((agent) => (
+                <SelectItem key={agent.id} value={agent.id}>
+                  {agent.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        }
+      >
+        <Note>{t('agents.defaultAgentNote')}</Note>
+      </CardRow>
+
       <CardRow label={t('agents.builtIn')}>
         {error ? <Note tone="error">{error}</Note> : <Note>{t('agents.builtInNote')}</Note>}
       </CardRow>
@@ -130,6 +171,8 @@ export function CustomAgents({ workspaceId }: { workspaceId?: string }) {
           badge={
             !agent.enabled ? (
               <Badge tone="outline">{t('agents.off')}</Badge>
+            ) : agent.id === defaultId ? (
+              <Badge tone="outline">{t('agents.default')}</Badge>
             ) : agent.edited ? (
               <Badge tone="outline">{t('agents.edited')}</Badge>
             ) : null
@@ -142,9 +185,9 @@ export function CustomAgents({ workspaceId }: { workspaceId?: string }) {
               <Switch
                 size="sm"
                 checked={agent.enabled}
-                /* everything addressed to no one, and to an agent that is off, goes to Doop */
-                disabled={agent.id === DEFAULT_ROLE_ID}
-                title={agent.id === DEFAULT_ROLE_ID ? t('agents.defaultStaysOn') : undefined}
+                /* everything addressed to no one, and to an agent that is off, goes to the default */
+                disabled={agent.id === defaultId}
+                title={agent.id === defaultId ? t('agents.defaultStaysOn', { name: agent.name }) : undefined}
                 aria-label={t('agents.toggle', { name: agent.name })}
                 onCheckedChange={(on) => void toggle(agent, on)}
               />
@@ -179,12 +222,25 @@ export function CustomAgents({ workspaceId }: { workspaceId?: string }) {
         <AgentRow
           key={agent.id}
           agent={agent}
+          badge={
+            <>
+              {agent.id === defaultId && <Badge tone="outline">{t('agents.default')}</Badge>}
+              {agent.external && <Badge tone="outline">{t('agents.externalBadge')}</Badge>}
+            </>
+          }
           actions={
             <>
               <Button size="sm" variant="bare" onClick={() => setEditing({ kind: 'custom', agent })}>
                 <EditIcon size="rail" /> {t('agents.edit')}
               </Button>
-              <Button size="sm" variant="bare" onClick={() => setRemoving(agent)}>
+              <Button
+                size="sm"
+                variant="bare"
+                /* the default agent takes everything addressed to no one: another is picked first */
+                disabled={agent.id === defaultId}
+                title={agent.id === defaultId ? t('agents.defaultStaysOn', { name: agent.name }) : undefined}
+                onClick={() => setRemoving(agent)}
+              >
                 <TrashIcon size="rail" /> {t('agents.remove')}
               </Button>
             </>
@@ -280,6 +336,7 @@ function AgentForm({
     inputRef: briefRef,
   })
   const [reviewer, setReviewer] = useState(agent?.reviewer ?? false)
+  const [external, setExternal] = useState(agent?.external ?? false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const shownHandle = handleTouched ? handle : handleFor(name)
@@ -300,8 +357,8 @@ function AgentForm({
     return run(async () => {
       if (editing.kind === 'builtin') return api.updateBuiltInAgent(editing.agent.id, fields, workspaceId)
       if (editing.kind === 'custom') return api.updateCustomAgent(editing.agent.id, fields, workspaceId)
-      const created = await api.createCustomAgent({ name, handle: shownHandle, ...fields }, workspaceId)
-      posthog.capture('custom_agent_created_ui', { workspace: !!workspaceId, reviewer })
+      const created = await api.createCustomAgent({ name, handle: shownHandle, ...fields, external }, workspaceId)
+      posthog.capture('custom_agent_created_ui', { workspace: !!workspaceId, reviewer, external })
       return created
     })
   }
@@ -316,7 +373,13 @@ function AgentForm({
       }}
     >
       <ModalTitle>{agent ? t('agents.editTitle', { name: agent.name }) : t('agents.addTitle')}</ModalTitle>
-      <ModalLede>{editing.kind === 'builtin' ? t('agents.builtInLede') : t('agents.formLede')}</ModalLede>
+      <ModalLede>
+        {editing.kind === 'builtin'
+          ? t('agents.builtInLede')
+          : external
+            ? t('agents.formLedeExternal')
+            : t('agents.formLede')}
+      </ModalLede>
       <form
         className="mt-4 flex flex-col gap-3.5"
         onSubmit={(e) => {
@@ -376,7 +439,10 @@ function AgentForm({
           label={t('agents.brief')}
           labelVariant="form"
           htmlFor={`${ids}-brief`}
-          hint={t('agents.briefHint', { used: brief.length, max: MAX_AGENT_BRIEF })}
+          hint={t(external ? 'agents.briefHintExternal' : 'agents.briefHint', {
+            used: brief.length,
+            max: MAX_AGENT_BRIEF,
+          })}
         >
           <div className="relative">
             {skillMenu.menu}
@@ -421,6 +487,22 @@ function AgentForm({
             <span className="text-caption text-ink-faint">{t('agents.reviewerHint')}</span>
           </span>
         </label>
+        {editing.kind !== 'builtin' && (
+          <label className="flex items-start gap-3" htmlFor={`${ids}-external`}>
+            <Switch
+              id={`${ids}-external`}
+              checked={external}
+              onCheckedChange={setExternal}
+              /* fixed once the agent exists, like its handle */
+              disabled={!!agent}
+              className="mt-0.5"
+            />
+            <span className="flex flex-col">
+              <span className="text-body font-medium text-ink">{t('agents.external')}</span>
+              <span className="text-caption text-ink-faint">{t('agents.externalHint')}</span>
+            </span>
+          </label>
+        )}
         {error && <Note tone="error">{error}</Note>}
         <ModalActions className="mt-2">
           {editing.kind === 'builtin' && editing.agent.edited && (

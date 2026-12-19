@@ -11,7 +11,7 @@ import { AutomationPullError } from './automationPullError.ts'
 import { extensions, type AutomationWatchReading } from './extensions.ts'
 import { canvasesHeld } from './access.ts'
 import { getUserName, isBanned } from './auth.ts'
-import { normalizePipeline, roleName } from '../shared/agents.ts'
+import { normalizePipeline, roleById, roleName } from '../shared/agents.ts'
 import { rosterFor } from './customAgents.ts'
 import type { AgentTask } from '../shared/types.ts'
 import { env } from './env.ts'
@@ -502,7 +502,11 @@ async function queueAgent(
           ].join('\n')
         : ''
     /* a custom agent deleted since the step was saved hands it to the default */
-    const pipeline = normalizePipeline(step.roles, rosterFor(store.getCanvas(step.canvasId))).slice(0, 1)
+    const roster = rosterFor(store.getCanvas(step.canvasId))
+    const pipeline = normalizePipeline(step.roles, roster).slice(0, 1)
+    /* an agent handled outside Doop takes no cards, so a step for it would wait forever */
+    const outside = roleById(pipeline[0], roster)
+    if (outside?.external) throw new StepError(`@${outside.id} works outside Doop and cannot run an automation step`)
     const card: AgentTask = {
       id: nanoid(8),
       agentName: '',

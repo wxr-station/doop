@@ -5,11 +5,17 @@
  * instructions as its specialty. A canvas has its workspace's custom agents,
  * or on a personal canvas its owner's, the way it has a font library.
  *
+ * An external agent (`external`) is handled outside Doop: the resident never
+ * runs it, and a mention of it goes out on the canvas's comment webhooks
+ * (shared/webhooks.ts `AddressedAgent`) for the service behind them to answer
+ * under its name. Its instructions may be left empty.
+ *
  * The handle (its role id, what people @mention) and the name (the identity it
  * works under in presence, tasks and comment threads) are fixed once it
- * exists: open work points at them. Everything else can change.
+ * exists: open work points at them, and so is whether it is external. Everything
+ * else can change.
  */
-import { AGENT_ROLES, DEFAULT_ROLE_ID, isJobWorker, mentionsFor, type AgentRole } from './agents.ts'
+import { AGENT_ROLES, isJobWorker, mentionsFor, type AgentRole } from './agents.ts'
 
 export const MAX_CUSTOM_AGENTS = 20
 export const MAX_AGENT_NAME = 32
@@ -51,6 +57,10 @@ export interface CustomAgentInput {
   blurb: string
   brief: string
   reviewer: boolean
+  /** handled outside Doop: mentions go out on the canvas's webhooks instead
+   *  of to the resident, and the instructions are optional. Fixed once the
+   *  agent exists. */
+  external: boolean
 }
 
 /** What it sends to change one; the handle and the name stay. */
@@ -109,9 +119,12 @@ function blurbOf(raw: unknown): Parsed<string> {
   return { ok: true, value: blurb }
 }
 
-function briefOf(raw: unknown): Parsed<string> {
+/** `optional`: an external agent's instructions, which no resident reads,
+ *  may be left empty. */
+function briefOf(raw: unknown, optional = false): Parsed<string> {
   /* line breaks are kept: instructions read better as a list */
   const brief = typeof raw === 'string' ? raw.trim() : ''
+  if (optional && !brief) return { ok: true, value: '' }
   if (brief.length < MIN_AGENT_BRIEF) return { ok: false, error: 'describe what the agent does in a sentence or two' }
   if (brief.length > MAX_AGENT_BRIEF)
     return { ok: false, error: `keep the instructions under ${MAX_AGENT_BRIEF} characters` }
@@ -138,7 +151,8 @@ export function parseCustomAgentInput(raw: unknown): Parsed<CustomAgentInput> {
   if (handleTaken(handle)) return { ok: false, error: `@${handle} already belongs to a built-in agent` }
   const blurb = blurbOf(input.blurb)
   if (!blurb.ok) return blurb
-  const brief = briefOf(input.brief)
+  const external = input.external === true
+  const brief = briefOf(input.brief, external)
   if (!brief.ok) return brief
   const color = colorOf(input.color)
   if (!color.ok) return color
@@ -151,23 +165,33 @@ export function parseCustomAgentInput(raw: unknown): Parsed<CustomAgentInput> {
       blurb: blurb.value,
       brief: brief.value,
       reviewer: input.reviewer === true,
+      external,
     },
   }
 }
 
-/** A built-in agent's patch; the default agent cannot be switched off, since
- *  everything addressed to no one (and to an agent that is off) goes to it. */
+/** A built-in agent's patch. Whether it may be switched off depends on the
+ *  team's default agent, which the server checks (an agent that is the
+ *  default stays on: work addressed to no one goes to it). */
 export function parseBuiltInAgentPatch(roleId: string, raw: unknown): Parsed<BuiltInAgentPatch> {
   if (!AGENT_ROLES.some((role) => role.id === roleId)) return { ok: false, error: 'no such built-in agent' }
+  const input = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  if ('external' in input) return { ok: false, error: 'a built-in agent always runs in Doop' }
   const fields = parseCustomAgentPatch(raw)
   if (!fields.ok) return fields
-  const input = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
-  if (!('disabled' in input)) return fields
-  if (input.disabled === true && roleId === DEFAULT_ROLE_ID)
-    return { ok: false, error: 'Doop is the default agent and stays on: work addressed to no one goes to it' }
-  return { ok: true, value: { ...fields.value, disabled: input.disabled === true } }
+  const patch = fields.value
+  /* a built-in agent always runs in Doop, so it keeps instructions */
+  const problem = patch.brief === undefined ? null : briefProblem({ brief: patch.brief })
+  if (problem) return { ok: false, error: problem }
+  if (!('disabled' in input)) return { ok: true, value: patch }
+  return { ok: true, value: { ...patch, disabled: input.disabled === true } }
 }
 
+/** A custom agent's patch. Whether it is external is fixed once it exists, like
+ *  its handle: mentions it took while external cost no resident task, so it
+ *  never starts running them. Its instructions may be emptied only while it
+ *  is external; the server checks the agent as the patch leaves it
+ *  (`briefProblem`). */
 export function parseCustomAgentPatch(raw: unknown): Parsed<CustomAgentPatch> {
   const input = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const patch: CustomAgentPatch = {}
@@ -177,7 +201,7 @@ export function parseCustomAgentPatch(raw: unknown): Parsed<CustomAgentPatch> {
     patch.blurb = blurb.value
   }
   if ('brief' in input) {
-    const brief = briefOf(input.brief)
+    const brief = briefOf(input.brief, true)
     if (!brief.ok) return brief
     patch.brief = brief.value
   }
@@ -188,4 +212,19 @@ export function parseCustomAgentPatch(raw: unknown): Parsed<CustomAgentPatch> {
   }
   if ('reviewer' in input) patch.reviewer = input.reviewer === true
   return { ok: true, value: patch }
+}
+
+/** Why an agent's instructions will not do as they stand, or null: one the
+ *  resident runs needs them, an external one may go without. */
+export function briefProblem(agent: { brief: string; external?: boolean }): string | null {
+  const brief = briefOf(agent.brief, !!agent.external)
+  return brief.ok ? null : brief.error
+}
+
+/** The agent a team picks as its default, by id (a built-in's id or a custom
+ *  agent's handle); the server checks it is on the team and switched on. */
+export function parseDefaultAgent(raw: unknown): Parsed<string> {
+  const input = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const id = typeof input.agent === 'string' ? input.agent.trim().replace(/^@+/, '').toLowerCase() : ''
+  return HANDLE.test(id) ? { ok: true, value: id } : { ok: false, error: 'pick an agent' }
 }

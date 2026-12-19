@@ -654,6 +654,13 @@ export const api = {
     req<BuiltInAgent>(`/api/agents/builtin/${encodeURIComponent(id)}${agentScope(workspaceId)}`, {
       method: 'DELETE',
     }),
+  /** the agent work addressed to no one goes to: a built-in id or a custom handle */
+  defaultAgent: (workspaceId?: string) => req<{ agent: string }>(`/api/agents/default${agentScope(workspaceId)}`),
+  setDefaultAgent: (agent: string, workspaceId?: string) =>
+    req<{ agent: string }>(`/api/agents/default${agentScope(workspaceId)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ agent }),
+    }),
   rotateWebhookSecret: (id: string) => req<{ secret: string }>(`/api/webhooks/${id}/rotate`, { method: 'POST' }),
   testWebhook: (id: string) => req<WebhookDeliveryResult>(`/api/webhooks/${id}/test`, { method: 'POST' }),
   notificationSettings: () => req<NotificationSettings>('/api/notifications'),

@@ -2,9 +2,10 @@ import { nanoid } from 'nanoid'
 import { and, eq } from 'drizzle-orm'
 import { db } from './db/index.ts'
 import * as t from './db/schema.ts'
-import { AGENT_ROLES, type AgentRole, type Roster } from '../shared/agents.ts'
+import { AGENT_ROLES, DEFAULT_ROLE_ID, type AgentRole, type Roster } from '../shared/agents.ts'
 import {
   MAX_CUSTOM_AGENTS,
+  briefProblem,
   type AgentScope,
   type BuiltInAgent,
   type BuiltInAgentPatch,
@@ -27,10 +28,13 @@ import {
 
 type AgentRow = typeof t.customAgents.$inferSelect
 type OverrideRow = typeof t.agentOverrides.$inferSelect
+type TeamRow = typeof t.agentTeamSettings.$inferSelect
 
 const rows = new Map<string, AgentRow>()
 /** by `overrideKey(scope, roleId)` */
 const overrides = new Map<string, OverrideRow>()
+/** each scope's pick of default agent, by scope; no entry is Doop */
+const defaults = new Map<string, string>()
 
 function overrideKey(scope: string, roleId: string): string {
   return `${scope}\n${roleId}`
@@ -39,11 +43,17 @@ function overrideKey(scope: string, roleId: string): string {
 export class AgentInputError extends Error {}
 
 export async function hydrateCustomAgents(): Promise<void> {
-  const [all, changed] = await Promise.all([db.select().from(t.customAgents), db.select().from(t.agentOverrides)])
+  const [all, changed, teams] = await Promise.all([
+    db.select().from(t.customAgents),
+    db.select().from(t.agentOverrides),
+    db.select().from(t.agentTeamSettings),
+  ])
   rows.clear()
   for (const row of all) rows.set(row.id, row)
   overrides.clear()
   for (const row of changed) overrides.set(overrideKey(row.scope, row.roleId), row)
+  defaults.clear()
+  for (const row of teams) if (row.defaultAgent) defaults.set(row.scope, row.defaultAgent)
 }
 
 /** A built-in agent with one team's changes applied. */
@@ -83,6 +93,7 @@ function toAgent(row: AgentRow): CustomAgent {
     blurb: row.blurb,
     brief: row.brief,
     ...(row.reviewer ? { reviewer: true } : {}),
+    ...(row.external ? { external: true } : {}),
     custom: true,
     createdAt: row.createdAt,
   }
@@ -120,11 +131,54 @@ export function teamOfCanvas(canvas: { workspaceId?: string | null; ownerId?: st
  *  ships for a canvas that is gone or has no owner. */
 export function rosterFor(canvas: { workspaceId?: string | null; ownerId?: string | null } | undefined): Roster {
   const key = canvas && canvasScopeKey(canvas)
-  if (!key) return AGENT_ROLES
+  return key ? rosterIn(key) : AGENT_ROLES
+}
+
+/** A scope's team, with the agent it picked as its default marked (none
+ *  marked: Doop, `defaultRole`). */
+function rosterIn(key: string): Roster {
   const builtIns = builtInsIn(key)
     .filter((role) => role.enabled)
     .map(({ enabled: _enabled, edited: _edited, ...role }) => role)
-  return [...builtIns, ...rowsIn(key).map(toAgent)]
+  const team: AgentRole[] = [...builtIns, ...rowsIn(key).map(toAgent)]
+  const picked = defaults.get(key)
+  return picked ? team.map((role) => (role.id === picked ? { ...role, isDefault: true } : role)) : team
+}
+
+/** The id of the agent a scope's work addressed to no one goes to. */
+function defaultIdIn(key: string): string {
+  const picked = defaults.get(key)
+  return picked && rosterIn(key).some((role) => role.id === picked) ? picked : DEFAULT_ROLE_ID
+}
+
+/** The agent a scope picked as its default: a built-in id or a handle. */
+export function getDefaultAgent(scope: AgentScope, userId: string): string {
+  return defaultIdIn(scopeKey(scope, userId))
+}
+
+/** Pick the agent work addressed to no one goes to: any agent on the team
+ *  and switched on, an external one included. Doop is stored as no pick. */
+export async function setDefaultAgent(
+  scope: AgentScope,
+  userId: string,
+  agentId: string,
+  allowed: () => boolean,
+): Promise<string> {
+  const key = scopeKey(scope, userId)
+  return inScopeOrder(key, async () => {
+    if (!allowed()) throw new AgentInputError('this workspace no longer exists or you left it')
+    if (!rosterIn(key).some((role) => role.id === agentId))
+      throw new AgentInputError('pick an agent this team has switched on')
+    if (agentId === DEFAULT_ROLE_ID) {
+      await db.delete(t.agentTeamSettings).where(eq(t.agentTeamSettings.scope, key))
+      defaults.delete(key)
+      return agentId
+    }
+    const row: TeamRow = { scope: key, defaultAgent: agentId, updatedBy: userId, updatedAt: Date.now() }
+    await db.insert(t.agentTeamSettings).values(row).onConflictDoUpdate({ target: t.agentTeamSettings.scope, set: row })
+    defaults.set(key, agentId)
+    return agentId
+  })
 }
 
 const scopeChains = new Map<string, Promise<unknown>>()
@@ -168,6 +222,7 @@ export async function createCustomAgent(
       blurb: input.blurb,
       brief: input.brief,
       reviewer: input.reviewer,
+      external: input.external,
       createdBy: userId,
       createdAt: now,
       updatedAt: now,
@@ -195,6 +250,8 @@ export async function updateCustomAgent(
     const row = findRow(key, handle)
     if (!row || !allowed()) return undefined
     const next: AgentRow = { ...row, ...patch, updatedAt: Date.now() }
+    const problem = briefProblem(next)
+    if (problem) throw new AgentInputError(problem)
     await db
       .update(t.customAgents)
       .set({
@@ -202,6 +259,7 @@ export async function updateCustomAgent(
         blurb: next.blurb,
         brief: next.brief,
         reviewer: next.reviewer,
+        external: next.external,
         updatedAt: next.updatedAt,
       })
       .where(eq(t.customAgents.id, row.id))
@@ -222,6 +280,8 @@ export async function deleteCustomAgent(
   return inScopeOrder(key, async () => {
     const row = findRow(key, handle)
     if (!row || !allowed()) return false
+    if (defaultIdIn(key) === handle)
+      throw new AgentInputError(`@${handle} is the default agent: pick another default before removing it`)
     await db.delete(t.customAgents).where(eq(t.customAgents.id, row.id))
     rows.delete(row.id)
     return true
@@ -243,6 +303,8 @@ export async function updateBuiltInAgent(
   return inScopeOrder(key, async () => {
     if (!allowed()) throw new AgentInputError('this workspace no longer exists or you left it')
     const current = overrides.get(overrideKey(key, roleId))
+    if (patch.disabled === true && defaultIdIn(key) === roleId)
+      throw new AgentInputError(`${stock.name} is the default agent and stays on: pick another default first`)
     /* a value equal to how the agent ships is stored as no change, so
        "Reset" and an edit back to the original read the same */
     const differs = <T>(value: T | undefined, shipped: T | undefined, kept: T | null): T | null =>
@@ -319,6 +381,8 @@ async function dropScope(key: string): Promise<void> {
   await inScopeOrder(key, async () => {
     await db.delete(t.customAgents).where(eq(t.customAgents.scope, key))
     await db.delete(t.agentOverrides).where(eq(t.agentOverrides.scope, key))
+    await db.delete(t.agentTeamSettings).where(eq(t.agentTeamSettings.scope, key))
+    defaults.delete(key)
     for (const [id, row] of rows) if (row.scope === key) rows.delete(id)
     for (const [id, row] of overrides) if (row.scope === key) overrides.delete(id)
   })

@@ -2,7 +2,12 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-const mocks = vi.hoisted(() => ({ listBuiltInAgents: vi.fn(), listCustomAgents: vi.fn(), listSkills: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  listBuiltInAgents: vi.fn(),
+  listCustomAgents: vi.fn(),
+  listSkills: vi.fn(),
+  defaultAgent: vi.fn(),
+}))
 vi.mock('../src/lib/api', () => ({ api: mocks, errorMessage: () => 'failed' }))
 import { CustomAgents } from '../src/components/CustomAgents'
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -12,6 +17,7 @@ let root: Root
 beforeEach(() => {
   mocks.listBuiltInAgents.mockResolvedValue([])
   mocks.listCustomAgents.mockResolvedValue([])
+  mocks.defaultAgent.mockResolvedValue({ agent: 'doop' })
   mocks.listSkills.mockReset().mockResolvedValue([
     { handle: 'brand-check', description: 'Brand voice', body: 'x', createdAt: 1, updatedAt: 1 },
     { handle: 'release-notes', description: 'Release notes tone', body: 'x', createdAt: 2, updatedAt: 2 },

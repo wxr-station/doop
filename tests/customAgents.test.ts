@@ -21,6 +21,8 @@ vi.mock('../server/db/persist.ts', () => ({
 const {
   AGENT_ROLES,
   DEFAULT_ROLE_NAME,
+  asksResident,
+  defaultRole,
   mentionedRoles,
   normalizePipeline,
   roleByAgentName,
@@ -28,8 +30,15 @@ const {
   rosterWith,
   withoutMentions,
 } = await import('../shared/agents.ts')
-const { handleFor, isAgentHandle, parseCustomAgentInput, parseCustomAgentPatch } =
-  await import('../shared/customAgents.ts')
+const {
+  briefProblem,
+  handleFor,
+  isAgentHandle,
+  parseBuiltInAgentPatch,
+  parseCustomAgentInput,
+  parseCustomAgentPatch,
+  parseDefaultAgent,
+} = await import('../shared/customAgents.ts')
 const { normalizeSteps } = await import('../shared/automations.ts')
 const actions = await import('../server/actions.ts')
 const { systemFor } = await import('../server/resident.ts')
@@ -58,7 +67,7 @@ describe('parseCustomAgentInput', () => {
   it('normalises what the editor sends', () => {
     expect(parseCustomAgentInput(valid)).toEqual({
       ok: true,
-      value: { ...valid, handle: 'seo', color: '#DB2777', blurb: 'Titles, headings' },
+      value: { ...valid, handle: 'seo', color: '#DB2777', blurb: 'Titles, headings', external: false },
     })
   })
 
@@ -207,5 +216,159 @@ describe('work addressed to an agent the canvas no longer has', () => {
       proposals: new Map(),
     })
     expect((await actions.takeResidentFeedbackFor(CANVAS, 'Claude'))[0]).toMatchObject({ claimedByResident: true })
+  })
+})
+
+describe('an external custom agent', () => {
+  const builder: CustomAgent = {
+    id: 'builder',
+    name: 'Builder',
+    color: '#475569',
+    blurb: 'Builds it in the app',
+    brief: '',
+    external: true,
+    custom: true,
+    createdAt: 2,
+  }
+  const team = rosterWith([seo, builder])
+
+  it('may go without instructions, and needs them once it is not external', () => {
+    expect(parseCustomAgentInput({ ...valid, handle: 'builder', brief: '', external: true })).toMatchObject({
+      ok: true,
+      value: { brief: '', external: true },
+    })
+    expect(parseCustomAgentInput({ ...valid, brief: '' })).toMatchObject({ ok: false })
+    /* whether it is external is fixed once it exists */
+    expect(parseCustomAgentPatch({ external: false, brief: '' })).toEqual({ ok: true, value: { brief: '' } })
+    expect(briefProblem({ brief: '', external: false })).toMatch(/describe what the agent does/)
+    expect(briefProblem({ brief: '', external: true })).toBeNull()
+  })
+
+  it('is never a built-in agent', () => {
+    expect(parseBuiltInAgentPatch('ux', { external: true })).toMatchObject({ ok: false })
+    expect(parseBuiltInAgentPatch('doop', { disabled: true })).toEqual({ ok: true, value: { disabled: true } })
+    /* a built-in agent runs in Doop, so it keeps instructions */
+    expect(parseBuiltInAgentPatch('ux', { brief: '' })).toMatchObject({ ok: false })
+  })
+
+  it('answers mentions like any agent, but asking it costs Doop nothing', () => {
+    expect(mentionedRoles('@builder ship it', team).map((r) => r.id)).toEqual(['builder'])
+    expect(asksResident('@builder ship it', team)).toBe(false)
+    expect(asksResident('@seo check it', team)).toBe(true)
+    expect(asksResident('no one', team)).toBe(false)
+  })
+
+  it('never shows up as resident work', async () => {
+    const CANVAS = 'external-canvas'
+    actions.setComments(CANVAS, [
+      {
+        id: 'x1',
+        canvasId: CANVAS,
+        pageId: 'p1',
+        x: 0,
+        y: 0,
+        snippet: '',
+        from: 'Ana',
+        fromUserId: 'u1',
+        text: '@builder ship it',
+        at: 1,
+        forAgent: true,
+        targetAgent: 'Builder',
+      },
+    ])
+    const custom = await import('../server/customAgents.ts')
+    const spy = vi.spyOn(custom, 'rosterFor').mockReturnValue(team)
+    try {
+      expect(await actions.pendingWorkAgents(CANVAS)).toEqual([])
+      expect(actions.takeAgentCommentsFor(CANVAS, DEFAULT_ROLE_NAME)).toEqual([])
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('fails waiting work that would land on it, with a reason, instead of leaving it queued', async () => {
+    const CANVAS = 'stuck-canvas'
+    /* Builder is the default and the UX Lead is off */
+    const picked = rosterWith([seo, { ...builder, isDefault: true }]).filter((role) => role.id !== 'ux')
+    actions.hydrateLogs({
+      tasks: new Map([
+        [
+          CANVAS,
+          [
+            {
+              id: 'card-doop',
+              agentName: '',
+              color: '#000',
+              status: 'Slack request',
+              startedAt: 1,
+              queuedBy: 'Slack',
+              pipeline: ['ux'],
+              stage: 0,
+            },
+            {
+              id: 'card-seo',
+              agentName: '',
+              color: '#000',
+              status: 'Headings',
+              startedAt: 2,
+              queuedBy: 'Ana',
+              pipeline: ['seo'],
+              stage: 0,
+            },
+          ],
+        ],
+      ]),
+      feedback: new Map(),
+      decisions: new Map(),
+      proposals: new Map(),
+    })
+    const comment = (id: string, targetAgent: string): ElementComment => ({
+      id,
+      canvasId: CANVAS,
+      pageId: 'p1',
+      x: 0,
+      y: 0,
+      snippet: '',
+      from: 'Ana',
+      text: 'please',
+      at: 1,
+      forAgent: true,
+      targetAgent,
+    })
+    actions.setComments(CANVAS, [
+      comment('to-ux', 'UX Lead'),
+      comment('to-builder', 'Builder'),
+      comment('to-seo', 'SEO Reviewer'),
+    ])
+    const custom = await import('../server/customAgents.ts')
+    const spy = vi.spyOn(custom, 'rosterFor').mockReturnValue(picked)
+    try {
+      const stuck = await actions.externalStuckWork(CANVAS)
+      expect(stuck.cards.map((c) => c.id)).toEqual(['card-doop'])
+      expect(stuck.cards[0]?.reason).toMatch(/Builder works outside Doop/)
+      /* the mention of an agent now off falls to the external default: failed; Builder's own is handed over */
+      expect(stuck.comments.map((c) => c.id)).toEqual(['to-ux'])
+    } finally {
+      spy.mockRestore()
+    }
+  })
+})
+
+describe('the default agent', () => {
+  it('is Doop unless the team marked another', () => {
+    expect(defaultRole(AGENT_ROLES).id).toBe('doop')
+    const picked = rosterWith([{ ...seo, isDefault: true }])
+    expect(defaultRole(picked).id).toBe('seo')
+    /* work for an agent the roster lacks, and an empty pipeline, go to it */
+    expect(roleName('gone', picked)).toBe('SEO Reviewer')
+    expect(normalizePipeline([], picked)).toEqual(['seo'])
+    /* a roster without Doop and without a pick still has someone */
+    expect(defaultRole([seo]).id).toBe('doop')
+  })
+
+  it('is picked by id or handle', () => {
+    expect(parseDefaultAgent({ agent: '@Builder' })).toEqual({ ok: true, value: 'builder' })
+    expect(parseDefaultAgent({ agent: '' })).toMatchObject({ ok: false })
+    expect(parseDefaultAgent(null)).toMatchObject({ ok: false })
   })
 })

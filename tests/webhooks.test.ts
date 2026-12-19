@@ -468,5 +468,21 @@ describe('payloads', () => {
       comment: { frameId: null, pageId: 'p1', x: 820, y: 240, url: 'http://localhost:4300/c/c1?page=p1&comment=cm2' },
       frame: null,
     })
+    /* the agent a comment @mentions, so a receiver handling an external agent knows it was asked */
+    expect(
+      webhooks.payloadFor({
+        type: 'comment.created',
+        comment: { ...COMMENT, forAgent: true, targetAgent: 'Builder' },
+        frame: FRAME,
+        actorKind: 'user',
+        addressed: { handle: 'builder', name: 'Builder', external: true },
+      }),
+    ).toMatchObject({
+      addressed: { handle: 'builder', name: 'Builder', external: true },
+      comment: { forAgent: true, targetAgent: 'Builder' },
+    })
+    expect(
+      webhooks.payloadFor({ type: 'comment.replied', comment: reply, frame: FRAME, actorKind: 'agent' }),
+    ).toMatchObject({ addressed: null })
   })
 })

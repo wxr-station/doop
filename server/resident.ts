@@ -11,7 +11,7 @@ import {
 } from './agentModel.ts'
 import { RESIDENT_TASK_LIMIT } from './allowance.ts'
 import * as actions from './actions.ts'
-import { AGENT_ROLES, DEFAULT_ROLE_ID, roleById, roleByAgentName, roleName } from '../shared/agents.ts'
+import { defaultRole, roleByAgentName, roleName } from '../shared/agents.ts'
 import { runnerKey } from '../shared/agentRunner.ts'
 import { referencedUrls } from './website.ts'
 import { isAutomationCard } from '../shared/automations.ts'
@@ -149,6 +149,7 @@ async function sweep(canvasId: string) {
        comments are read when one of them asks an agent for work; its tasks are read by asking */
     await store.open(canvasId)
     await actions.loadAgentComments(canvasId)
+    await failExternalWork(canvasId)
     if (!(await actions.pendingWorkAgents(canvasId)).length) return
     await store.load(canvasId)
     release = store.hold(canvasId)
@@ -185,9 +186,11 @@ type RunOutcome = 'ran' | 'idle' | 'no-model'
  */
 async function runAgent(canvasId: string, agentName: string, stalled: Set<string>): Promise<RunOutcome> {
   const roster = actions.canvasRoster(canvasId)
-  /* the default agent is never switched off, but the built-in one stands in
-     should a team's roster lack it */
-  const role = roleByAgentName(agentName, roster) ?? roleById(DEFAULT_ROLE_ID, roster) ?? AGENT_ROLES[0]!
+  /* the default agent stays on, but the built-in one stands in should a
+     team's roster lack it (defaultRole) */
+  const role = roleByAgentName(agentName, roster) ?? defaultRole(roster)
+  /* an external agent's work is done outside Doop (pendingWorkAgents leaves it out) */
+  if (role.external) return 'idle'
   const work = await actions.nextWork(canvasId, role.name, stalled)
   if (work === undefined) return 'idle'
   const { payer, runner, key } = work
@@ -828,4 +831,14 @@ async function runAgent(canvasId: string, agentName: string, stalled: Set<string
 /** What the agent's panel entry currently says, or '' when nothing is open. */
 async function currentStatus(canvasId: string, actor: Actor): Promise<string> {
   return (await actions.tasks(canvasId)).find((t) => isAgentsTask(t, actor) && !t.endedAt && !t.queuedBy)?.status ?? ''
+}
+
+/** Fail the waiting work that would land on an agent handled outside Doop
+ *  (actions.externalStuckWork), with its reason, rather than leave it queued
+ *  for an agent that never takes it. */
+async function failExternalWork(canvasId: string): Promise<void> {
+  const stuck = await actions.externalStuckWork(canvasId)
+  for (const card of stuck.cards) await actions.failCard(canvasId, card.id, card.reason)
+  for (const f of stuck.feedback) await actions.failTaskFeedback(canvasId, f.id, f.reason)
+  for (const c of stuck.comments) actions.failComment(c.id, c.reason)
 }

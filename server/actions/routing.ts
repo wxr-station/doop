@@ -1,5 +1,5 @@
 import { store } from '../store.ts'
-import { DEFAULT_ROLE_ID, DEFAULT_ROLE_NAME, roleByAgentName, roleName, type Roster } from '../../shared/agents.ts'
+import { DEFAULT_ROLE_ID, defaultRole, roleByAgentName, roleName, type Roster } from '../../shared/agents.ts'
 import { rosterFor } from '../customAgents.ts'
 import type { AgentTask } from '../../shared/types.ts'
 
@@ -26,7 +26,7 @@ export function canvasRoster(canvasId: string): Roster {
  *  custom agent deleted with work still waiting on it). Unset stays unset. */
 export function addressee(target: string | undefined, roster: Roster): string | undefined {
   if (!target) return undefined
-  return roleByAgentName(target, roster)?.name ?? DEFAULT_ROLE_NAME
+  return roleByAgentName(target, roster)?.name ?? defaultRole(roster).name
 }
 
 /** The agent whose turn it is on this card. */
