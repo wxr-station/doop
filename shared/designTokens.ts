@@ -328,12 +328,19 @@ export function withTokenBlock(
   return placeTokenBlock(html, tokensCss(tokensUsedBy(html, tokens), themeOrder))
 }
 
+/** The cascade layer the token block's rules sit in. The block comes first in the head, so this
+ *  is the first layer the document names and the weakest: any rule of the document's own, in a
+ *  layer or not, beats it. A design that sets a custom property the canvas also has keeps its
+ *  own value; most of all a captured app (design sync, an import), whose stylesheet is often
+ *  all layers (Tailwind v4) and would otherwise lose every variable it shares a name with. */
+export const TOKEN_LAYER = 'doop-tokens'
+
 /** The HTML with `css` as its managed token block: replaced where one is, put first in the
  *  head where none is, removed when `css` is empty. The input itself when nothing changes. */
 export function placeTokenBlock(html: string, css: string): string {
   const existing = BLOCK_RE.exec(html)
   if (!css) return existing ? html.replace(BLOCK_RE, '') : html
-  const tag = `<style ${DOOP_ATTR.tokens}>${css}</style>`
+  const tag = `<style ${DOOP_ATTR.tokens}>@layer ${TOKEN_LAYER}{${css}}</style>`
   if (existing) {
     if (existing[0] === tag) return html
     return `${html.slice(0, existing.index)}${tag}${html.slice(existing.index + existing[0].length)}`

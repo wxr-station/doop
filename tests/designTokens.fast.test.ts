@@ -49,7 +49,7 @@ describe('withTokenBlock', () => {
   it('writes the values of the tokens a design names, and only those', () => {
     const html = '<!doctype html><html><head></head><body style="padding:var(--spacing-4)"></body></html>'
     const out = withTokenBlock(html, TOKENS)
-    expect(out).toContain(`<style ${DOOP_ATTR.tokens}>:root{--spacing-4:16px}</style>`)
+    expect(out).toContain(`<style ${DOOP_ATTR.tokens}>@layer doop-tokens{:root{--spacing-4:16px}}</style>`)
     expect(out).not.toContain('--color-ink')
     expect(out.indexOf('<head>') + '<head>'.length).toBe(out.indexOf('<style'))
   })

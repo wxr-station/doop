@@ -84,7 +84,7 @@ describe('design tokens over REST', () => {
       const canvas = await (await owner.get(`/api/canvases/${canvasId}`)).json()
       return canvas.frames.find((f: { id: string }) => f.id === frame.id).html as string
     }
-    expect(await saved()).toContain('<style data-doop-tokens>:root{--spacing-4:16px}</style>')
+    expect(await saved()).toContain('<style data-doop-tokens>@layer doop-tokens{:root{--spacing-4:16px}}</style>')
     const res = await owner.put(`/api/canvases/${canvasId}/tokens/--spacing-4`, { value: '32px' })
     expect(res.status).toBe(200)
     expect((await res.json()).result).toEqual({ name: '--spacing-4', result: 'updated' })

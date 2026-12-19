@@ -22,6 +22,9 @@
  * Privacy: input values are always dropped, [data-doop-mask] subtrees are
  * redacted, scripts never leave the page. `window.doopSync.capture()` forces
  * a capture; add data-doop-sync-ignore to elements that should never upload.
+ * `window.doopSync.capture({ state: 'checkout' })` captures the screen as its
+ * own frame for that state (route + '#checkout'), so a dialog or a step that
+ * keeps the URL can land next to the screen instead of replacing it.
  *
  * Frames show each screen as it GREETS the user: after the first hover over
  * a menu, click, or keypress, the poked-at DOM (open dropdowns, modals,
@@ -61,6 +64,8 @@
     (srcUrl && srcUrl.origin) ||
     ''
   var MASK = (script && script.getAttribute('data-mask')) || ''
+  /* what never gives up its pixels or images: masked or ignored subtrees */
+  var PRIVATE = '[data-doop-mask],[data-doop-sync-ignore]' + (MASK ? ',' + MASK : '')
   if (!KEY || !HOST) {
     console.warn('[doop-sync] missing data-key or data-host — not capturing')
     return
@@ -70,6 +75,7 @@
   var MIN_RESEND_MS = 30000 // floor between uploads of the same route (matches the server's)
   var MAX_BYTES = 2400000 // server rejects above 3 MB — stay under
   var MAX_ASSET_BYTES = 200000 // per-file cap for inlined fonts/images
+  var MAX_CANVAS_PIXELS = 4000000 // larger canvases are not read at all (the encode alone would stall the page)
   var ENDPOINT = HOST.replace(/\/$/, '') + '/ingest/' + KEY
 
   /* One frame per SCREEN, not per record: normalize id-looking path segments
@@ -128,10 +134,30 @@
   /* CSS must come from the CSSOM, not the markup: styled-components/emotion
      insert rules via insertRule and their <style> tags serialize empty.
      Same-origin sheets are readable; cross-origin ones are kept as links. */
+  /* The CSSOM cannot write back a shorthand set through var() once a rule
+     also sets one of its longhands (`font: var(--type); font-variant-numeric:
+     tabular-nums`): each longhand comes out with no value (`font-family: ;`)
+     and the declaration is lost. A sheet that has one is read from its own
+     source instead, when that source says the same rules. */
+  var LOST_DECLARATION = /[{;]\s*(?!--)[a-z-]+:\s*;/
+
+  function sameRules(source, count) {
+    try {
+      var probe = new window.CSSStyleSheet()
+      probe.replaceSync(source)
+      return probe.cssRules.length === count
+    } catch (e) {
+      return false
+    }
+  }
+
   function collectCss() {
     var css = ''
     var links = []
     var sheets = []
+    /* one piece per sheet, in cascade order; a piece with `refetch` is read
+       again from its file at finalize */
+    var pieces = []
     var i
     for (i = 0; i < document.styleSheets.length; i++) sheets.push(document.styleSheets[i])
     if (document.adoptedStyleSheets) {
@@ -144,12 +170,42 @@
         var rules = sheet.cssRules
         var text = ''
         for (var r = 0; r < rules.length; r++) text += rules[r].cssText + '\n'
-        css += sheet.href ? absolutizeCssUrls(text, sheet.href) : text
+        var piece = { css: sheet.href ? absolutizeCssUrls(text, sheet.href) : text, href: null, count: rules.length }
+        if (LOST_DECLARATION.test(text)) {
+          var owner = sheet.ownerNode
+          if (sheet.href) piece.href = sheet.href
+          else if (owner && owner.tagName === 'STYLE' && sameRules(owner.textContent, rules.length))
+            piece.css = owner.textContent + '\n'
+        }
+        pieces.push(piece)
+        css += piece.css
       } catch (e) {
         if (sheet.href) links.push(sheet.href)
       }
     }
-    return { css: css, links: links }
+    return { css: css, links: links, pieces: pieces }
+  }
+
+  /* phase 2 for the pieces collectCss could not read whole: the file, as the
+     browser has it cached, when it parses to the same rules */
+  function repairCss(pieces) {
+    return Promise.all(
+      pieces.map(function (piece) {
+        if (!piece.href) return piece.css
+        return fetch(piece.href)
+          .then(function (r) {
+            return r.ok ? r.text() : null
+          })
+          .then(function (source) {
+            return source && sameRules(source, piece.count) ? absolutizeCssUrls(source, piece.href) + '\n' : piece.css
+          })
+          ['catch'](function () {
+            return piece.css
+          })
+      }),
+    ).then(function (texts) {
+      return texts.join('')
+    })
   }
 
   /* Same-origin assets are unreachable for anyone viewing the frame from
@@ -247,6 +303,23 @@
       imgPairs.push({ live: liveImgs[i], clone: cloneImgs[i] })
     }
 
+    /* A <canvas> clones as an empty element: its pixels live only in the
+       page. Pair each with its clone here; finalize reads the pixels and
+       paints them in as the clone's background, so they stay out of the hash
+       (a live chart redraws every frame, and that alone must not
+       re-upload an unchanged screen) and the encode is paid only for a
+       snapshot being sent. A masked or ignored canvas never gives up its
+       pixels; one too big to carry is not even read. */
+    var liveCanvases = document.querySelectorAll('canvas')
+    var cloneCanvases = root.querySelectorAll('canvas')
+    var canvasPairs = []
+    for (i = 0; i < cloneCanvases.length && i < liveCanvases.length; i++) {
+      var live = liveCanvases[i]
+      if (!live.width || !live.height || live.width * live.height > MAX_CANVAS_PIXELS) continue
+      if (live.closest(PRIVATE)) continue
+      canvasPairs.push({ live: live, clone: cloneCanvases[i] })
+    }
+
     var kill = root.querySelectorAll(
       'script,noscript,iframe,frame,frameset,object,embed,applet,portal,fencedframe,' +
         'link[rel="stylesheet"],link[rel="preload"],link[rel="modulepreload"],style,base,meta[http-equiv],' +
@@ -297,25 +370,134 @@
     /* phase 1 ends here: everything above is cheap DOM work whose serialized
        form is stable — the content hash is computed on it so unchanged
        screens skip phase 2 (asset fetches + base64) entirely */
-    return { root: root, css: styles.css, cssLinks: styles.links, imgPairs: imgPairs, pre: root.outerHTML + styles.css }
+    return {
+      root: root,
+      css: styles.css,
+      cssPieces: styles.pieces,
+      cssLinks: styles.links,
+      imgPairs: imgPairs,
+      canvasPairs: canvasPairs,
+      pre: root.outerHTML + styles.css,
+    }
+  }
+
+  /* Paint each canvas's pixels in as its background, scaled to its box the
+     way the bitmap is; its own background colour still shows through. */
+  function paintCanvases(canvasPairs, budget) {
+    for (var c = 0; c < canvasPairs.length; c++) {
+      var pair = canvasPairs[c]
+      var data
+      try {
+        data = pair.live.toDataURL('image/png')
+      } catch (e) {
+        continue // tainted by cross-origin pixels: it stays empty
+      }
+      if (data.length <= 22 || data.length > MAX_ASSET_BYTES * 1.4 || data.length > budget.left) continue
+      budget.left -= data.length
+      var style = pair.clone.getAttribute('style') || ''
+      pair.clone.setAttribute(
+        'style',
+        (style && !/;\s*$/.test(style) ? style + ';' : style) +
+          'background-image:url("' +
+          data +
+          '") !important;background-size:100% 100% !important;background-repeat:no-repeat !important;' +
+          'background-origin:content-box !important;background-clip:content-box !important',
+      )
+    }
+  }
+
+  /* blob: URLs belong to the page that made them: in the frame they point at
+     nothing. Apps make them for generated images (a pattern tile, a chart
+     export) and hand them to CSS, often through a custom property in a style
+     attribute. Read each one back while the page can and inline it. */
+  var BLOB_URL = /url\(\s*(["']?)(blob:[^"')\s]+)\1\s*\)/g
+
+  function inlineBlobUrls(text, budget) {
+    if (text.indexOf('blob:') === -1) return Promise.resolve(text)
+    var jobs = []
+    var m
+    BLOB_URL.lastIndex = 0
+    while ((m = BLOB_URL.exec(text))) jobs.push(toDataUri(m[2], budget))
+    return Promise.all(jobs).then(function () {
+      /* every copy is paid for: a tile named in forty style attributes is
+         forty copies in the frame, and past the budget the rest stay as
+         they were rather than push the screen over the upload limit */
+      return text.replace(BLOB_URL, function (all, q, u) {
+        var data = assetCache[u]
+        if (!data || data.length > budget.left) return all
+        budget.left -= data.length
+        return 'url("' + data + '")'
+      })
+    })
+  }
+
+  var XLINK = 'http://www.w3.org/1999/xlink'
+
+  /* every style attribute in the snapshot, <html>'s own included, and the
+     images a design draws with: an SVG <image> or <feImage> (a pattern's
+     tile) and a video's poster. <img> is inlined with the other images. The
+     page's own media and files (an <audio> or <video> source, a download
+     link) are content, not design, and never leave; nor does anything
+     masked. */
+  function inlineBlobRefs(root, budget) {
+    var jobs = []
+    var styled = [root].concat(Array.prototype.slice.call(root.querySelectorAll('[style]')))
+    styled.forEach(function (el) {
+      var style = el.getAttribute('style')
+      if (!style || style.indexOf('blob:') === -1 || el.closest(PRIVATE)) return
+      jobs.push(
+        inlineBlobUrls(style, budget).then(function (out) {
+          el.setAttribute('style', out)
+        }),
+      )
+    })
+    var sourced = root.querySelectorAll('image,feImage,feimage,video[poster]')
+    Array.prototype.forEach.call(sourced, function (el) {
+      if (el.closest(PRIVATE)) return
+      ;(el.localName === 'video'
+        ? [[null, 'poster']]
+        : [
+            [null, 'href'],
+            [XLINK, 'href'],
+          ]
+      ).forEach(function (attr) {
+        var value = el.getAttributeNS(attr[0], attr[1])
+        if (!value || value.indexOf('blob:') !== 0) return
+        jobs.push(
+          toDataUri(value, budget).then(function (data) {
+            if (data) el.setAttributeNS(attr[0], attr[0] ? 'xlink:href' : attr[1], data)
+          }),
+        )
+      })
+    })
+    return Promise.all(jobs)
   }
 
   /* phase 2: the expensive part — fetch + base64 same-origin fonts/images,
      then assemble the final document. Runs only for snapshots being sent. */
   function finalizeSnapshot(snap) {
     var budget = { left: Math.max(0, MAX_BYTES - snap.pre.length) }
-    return Promise.all([inlineCssFonts(snap.css, budget), inlineImages(snap.imgPairs, budget)]).then(
-      function (results) {
-        var head = snap.root.querySelector('head')
-        var inject = ''
-        for (var l = 0; l < snap.cssLinks.length; l++) {
-          inject += '<link rel="stylesheet" href="' + snap.cssLinks[l].replace(/"/g, '&quot;') + '">'
-        }
-        inject += '<style data-doop-sync>\n' + results[0].replace(/<\/style/gi, '<\\/style') + '\n</style>'
-        if (head) head.insertAdjacentHTML('beforeend', inject)
-        return '<!doctype html>\n' + snap.root.outerHTML
-      },
-    )
+    paintCanvases(snap.canvasPairs || [], budget)
+    return Promise.all([
+      repairCss(snap.cssPieces || [{ css: snap.css }])
+        .then(function (css) {
+          return inlineCssFonts(css, budget)
+        })
+        .then(function (css) {
+          return inlineBlobUrls(css, budget)
+        }),
+      inlineImages(snap.imgPairs, budget),
+      inlineBlobRefs(snap.root, budget),
+    ]).then(function (results) {
+      var head = snap.root.querySelector('head')
+      var inject = ''
+      for (var l = 0; l < snap.cssLinks.length; l++) {
+        inject += '<link rel="stylesheet" href="' + snap.cssLinks[l].replace(/"/g, '&quot;') + '">'
+      }
+      inject += '<style data-doop-sync>\n' + results[0].replace(/<\/style/gi, '<\\/style') + '\n</style>'
+      if (head) head.insertAdjacentHTML('beforeend', inject)
+      return '<!doctype html>\n' + snap.root.outerHTML
+    })
   }
 
   /* ---- flow map: which link sits where, and where people actually went */
@@ -374,8 +556,9 @@
   /* CAPTURE_VERSION invalidates the dedup when the capture format changes —
      an upgraded snippet must re-upload screens whose HTML alone is unchanged
      (e.g. to populate the flow map's link hotspots). v3: the hash moved to
-     the pre-asset-inline serialization. */
-  var CAPTURE_VERSION = '3'
+     the pre-asset-inline serialization. v4: canvas pixels and blob: URLs
+     are carried. */
+  var CAPTURE_VERSION = '4'
   function memoKey(page) {
     return '__doopSync:' + CAPTURE_VERSION + ':' + KEY.slice(-6) + ':' + page
   }
@@ -486,10 +669,21 @@
     stashTimers = [setTimeout(stashPristine, 400), setTimeout(stashPristine, 1600)]
   }
 
+  /* A state names a frame of its own for this screen: '/#checkout'. Kept to
+     what the server accepts in a page (no spaces or quotes) and short. */
+  function stateSuffix(state) {
+    var name = String(state || '')
+      .trim()
+      .replace(/[^\w.-]+/g, '-')
+      .slice(0, 40)
+    return name ? '#' + name : ''
+  }
+
   var capturing = false
-  function capture(force) {
+  function capture(force, state) {
     if (capturing) return
-    var page = routeKey()
+    var suffix = stateSuffix(state)
+    var page = routeKey().slice(0, 300 - suffix.length) + suffix // the server takes 300 at most
     var memo = readMemo(page)
     var poked = !force && interacted
     if (!force && ((memo && memo.s) || capturedAtMutation[page] === mutationCount || (poked && memo))) {
@@ -622,8 +816,10 @@
   )
 
   window.doopSync = {
-    capture: function () {
-      capture(true)
+    /* capture() forces a capture of this screen; capture({ state: 'x' })
+       captures it as a frame of its own for that state */
+    capture: function (options) {
+      capture(true, options && options.state)
     },
   }
 })()

@@ -82,7 +82,7 @@ describe('composeFrameHtml', () => {
   it('carries the tokens its components name, and only the tokens it names', () => {
     const composed = composeFrameHtml(DOCUMENTS.bodyOnly, RESOURCES)
     /* the frame names no token itself: --ink comes through the button's rules */
-    expect(composed).toContain(`<style ${DOOP_ATTR.tokens}>${tokensCss([TOKENS[0]!])}</style>`)
+    expect(composed).toContain(`<style ${DOOP_ATTR.tokens}>@layer doop-tokens{${tokensCss([TOKENS[0]!])}}</style>`)
     expect(composed).not.toContain('--unused')
   })
 
