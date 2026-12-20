@@ -652,7 +652,11 @@ function persistedParts(parts: InstanceOverrides['parts']): Record<string, PartO
       continue
     }
     const { use: _use, inheritProps: _inheritProps, ...rest } = saved
-    if (Object.keys(rest).length) kept[key] = rest
+    /* a root drawn as captured (shared/libraryParts.ts): its children are the DOM below, read back
+       from there (`diffPart`), so a screen whose every part is an instance is not held twice over */
+    const { html: _html, ...lean } = rest
+    const marked = rest.captured ? lean : rest
+    if (Object.keys(marked).length) kept[key] = marked
   }
   return kept
 }
@@ -932,6 +936,13 @@ export function readInstance(el: Element, def: Revision | undefined, ctx: Engine
     merged[key] = { ...merged[key], slot: inner }
   }
   const root = rootKey ? parts.get(rootKey) : undefined
+  const captured = rootKey ? merged[rootKey] : undefined
+  if (rootKey && captured?.captured) {
+    /* drawn as captured: its children are the capture, kept in the DOM, not in the marker
+       (`persistedParts`); nothing below is one of the template's parts */
+    merged[rootKey] = { ...captured, html: captured.html ?? compactChildren(el, ctx) }
+    return { ...state, overrides: clean({ ...state.overrides, parts: merged }) }
+  }
   if (rootKey && root?.isSlot) {
     readSlot(rootKey, el, root.el)
     return { ...state, overrides: clean({ ...state.overrides, parts: merged }) }
@@ -1055,6 +1066,12 @@ function diffPart(
   diffStyle(base, incoming, info, state, into)
 
   const existing = state.parts?.[key]
+  if (existing?.captured && existing.html === undefined) {
+    /* drawn as captured, its children kept in the DOM, not in the marker (`persistedParts`) */
+    into.html = compactChildren(incoming, ctx)
+    mergeInto(state, key, into)
+    return
+  }
   if (info?.isSlot && existing?.html === undefined) {
     /* the slot's own attributes were diffed above; its content is the instance's */
     const inner = existing?.slot
