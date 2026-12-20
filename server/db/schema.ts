@@ -749,6 +749,9 @@ export const customAgents = pgTable(
     reviewer: boolean('reviewer').notNull().default(false),
     /** handled outside Doop: its mentions go out on webhooks, never to the resident */
     external: boolean('external').notNull().default(false),
+    /** its picture: an `/a/<id>.png` or `.svg` asset (shared/customAgents.ts
+     *  `agentIconUrl`); null draws the Doop mark on its color */
+    icon: text('icon'),
     createdBy: text('created_by').notNull(),
     createdAt: bigint('created_at', { mode: 'number' }).notNull(),
     updatedAt: bigint('updated_at', { mode: 'number' }).notNull(),

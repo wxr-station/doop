@@ -56,6 +56,16 @@ export const agents = {
     '{used} / {max} characters. Say what it owns, what it checks and what it must leave alone. Type / to name a skill it applies on every run.',
   briefHintExternal: '{used} / {max} characters. Optional: what it does, for the people who mention it.',
   color: 'Color',
+  icon: 'Icon',
+  iconHint:
+    'PNG or SVG, up to {kb} KB. Choose a file or paste an image. Without one, the agent wears the Doop mark on its color.',
+  iconChoose: 'Choose image',
+  iconChange: 'Change image',
+  iconRemove: 'Remove',
+  iconUploading: 'Uploading…',
+  iconFailed: 'The icon could not be uploaded',
+  iconType: 'Icons are PNG or SVG: paste or choose one of those',
+  iconTooLarge: 'The icon is over {kb} KB: use a smaller image',
   reviewer: 'Review pass',
   reviewerHint:
     'It judges existing work and may finish without an edit when the frame already meets its bar. Leave off for an agent that makes things.',

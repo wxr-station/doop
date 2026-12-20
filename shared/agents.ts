@@ -27,6 +27,10 @@ export interface AgentRole {
    *  it; work addressed to it goes out on the canvas's webhooks, and the
    *  outside worker answers under its name over MCP or the API */
   external?: boolean
+  /** a custom agent's picture, drawn in place of the Doop mark: an
+   *  `/a/<id>.png` or `.svg` asset URL (shared/customAgents.ts
+   *  `agentIconUrl`), only ever loaded through an <img> */
+  icon?: string
   /** the agent its team picked to take work addressed to no one; at most one
    *  per roster, and none means the built-in default (`defaultRole`) */
   isDefault?: boolean
