@@ -260,6 +260,13 @@ describe('a screen’s library parts as instances', () => {
     const again = compactDocument(out, ctx)
     expect(again).toContain('<doop-use')
     expect(asPageSees(expand(again).out)).toBe(asPageSees(screen))
+    /* the same with the Button's component not found: its children still go back into its overrides */
+    const unknown = compactDocument(
+      out,
+      contextOfDefs(() => [card]),
+    )
+    expect(unknown).toContain('Log a drink')
+    expect(unknown).toContain('&quot;html&quot;:&quot;Save&quot;')
   })
 
   it('keeps an attribute that is no value of its prop as captured, leaving the prop at its default', () => {

@@ -160,6 +160,16 @@ describe.skipIf(!findBrowserPath())('capturing a Storybook story', () => {
     expect(capture.base.html).toBe('<span class="label">Save changes</span>')
   })
 
+  it('takes the marked part that paints nothing as it is, and says so', async () => {
+    await tab().open(new URL('iframe.html?id=ui-button--default', fixtureUrl('')).href)
+    await page.addStyleTag({ content: '.label { opacity: 0 }' })
+    const capture = await acquireComponent({ ...tab(), open: async () => {} }, new URL(fixtureUrl('')), component, {
+      prefer: '.label',
+    })
+    expect(capture.base.html).toBe('<span class="label">Save changes</span>')
+    expect(capture.warnings.join('\n')).toContain('does not paint')
+  })
+
   it('captures the selected label at its desktop size on a touch-only renderer', async () => {
     await page.setViewport({ width: 1280, height: 900, hasTouch: true })
     const base = new URL(fixtureUrl(''))

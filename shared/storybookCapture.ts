@@ -107,7 +107,7 @@ export async function storybookPage({
     return true
   }
   /* each blob: URL read once a call, every text naming it waiting on the same read, and no more
-     than 6 MB carried in all (as for files) */
+     than 6 MB carried in all (as for files), read in order so the same page spends it the same way */
   const blobReads = new Map<string, Promise<string | null>>()
   let blobBudget = 6_000_000
   const readBlob = async (url: string): Promise<string | null> => {
@@ -137,7 +137,11 @@ export async function storybookPage({
     }
     return next
   }
-  const unblobAll = (texts: string[]) => Promise.all(texts.map(unblob))
+  const unblobAll = async (texts: string[]) => {
+    const out: string[] = []
+    for (const text of texts) out.push(await unblob(text))
+    return out
+  }
   const settle = async () => {
     await document.fonts.ready
     await frames()
@@ -359,11 +363,14 @@ export async function storybookPage({
     let root: Element | null = kids.length === 1 ? unwrap(kids[0]!) : kids.length ? holder : null
     if (select) {
       /* the first match that paints, in the story's root before the page (a portal): a match
-         nobody sees would capture as a blank component */
+         nobody sees would capture as a blank component. None painting (a 1px rule, a dialog still
+         fading in), the first match is taken, and said */
       const matches = [...new Set([...(holder?.querySelectorAll(select) ?? []), ...document.querySelectorAll(select)])]
       const painted = matches.filter(paints)
-      const first = painted[0]
-      if (!first) throw new Error(`nothing in the story matches ${select} and paints`)
+      const first = painted[0] ?? matches[0]
+      if (!first) throw new Error(`nothing in the story matches ${select}`)
+      if (!painted.length)
+        warnings.push(`its ${select} element does not paint (transparent, hidden or 1px); captured as it is`)
       root = first
       const others = painted.filter((el) => !first.contains(el) && !el.contains(first)).length
       if (others) warnings.push(`the story draws ${others + 1} elements matching ${select}; the first was captured`)
@@ -617,10 +624,12 @@ export async function storybookPage({
 
     /* blob: URLs (a generated pattern tile, a chart export) exist only in this page: whether or
        not files are carried along, read each back and carry it, or it draws nothing elsewhere */
+    /* the variables first, as the dark pass (`vars`) reads them first: a blob one carried in one
+       is carried in the other, and the two compare equal */
+    for (const name of Object.keys(vars)) vars[name] = await unblob(vars[name]!)
     html = await unblob(html)
     rules = await unblobAll(rules)
     faceTexts = await unblobAll(faceTexts)
-    for (const name of Object.keys(vars)) vars[name] = await unblob(vars[name]!)
 
     const box = root.getBoundingClientRect()
     return {

@@ -175,8 +175,8 @@ page: [INDEX.md](INDEX.md).
   apps (`rendered_as`, the CLI's `--rendered-class-prefix` / `--rendered-attribute`), and each component keeps
   the marker classes or attribute and the root attributes its props show as in `code.rendered` (the convention is
   kept on the source for a sync that is not told). With the convention, each story is captured from the element it
-  marks as that component (`ownPartSelector`, `shared/renderedConvention.ts`) where the story draws one that paints
-  (not a transparent native control or a 1px element), a render lacking it said as that value's
+  marks as that component (`ownPartSelector`, `shared/renderedConvention.ts`) where the story draws one (the first
+  that paints, past a transparent native control or a 1px element), a render lacking it said as that value's
   error; a root `data-<prop>` holding the value shown is a CSS variant, not a markup change. A part marked alike by
   two components goes to the one its marker names. An app's import writes every part of its screens that a published library
   component of its workspace declares as a `<doop-use>` of that component, taken up linked first
