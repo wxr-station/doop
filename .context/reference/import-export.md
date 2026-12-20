@@ -159,7 +159,8 @@ page: [INDEX.md](INDEX.md).
   `public/cli/doop-storybook.mjs` by `bun run build:storybook-cli`): a Storybook's stories into Doop
   components. `storybookPage` runs in the story's page (the server's renderer for a public
   Storybook; the developer's Playwright, Puppeteer or Chrome through the CLI for localhost or a VPN,
-  which sends captures to MCP `import_storybook` with an agent key): props from the preview's
+  which sends captures to MCP `import_storybook` with an agent key, waiting and trying again, up to six times
+  20 s apart, when Doop answers with its import rate limit): props from the preview's
   story store (enum and boolean controls as enum props, shown string args as text props), each
   value re-rendered over the addons channel, CSS from the CSSOM, decorators stepped past, dark
   through a theme global or `prefers-color-scheme`. `buildKit` turns the class differences between
