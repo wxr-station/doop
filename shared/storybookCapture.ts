@@ -102,19 +102,28 @@ export async function storybookPage({
      hidden (a native <select> laid invisibly over the styled one, a closed dialog) */
   const paints = (el: Element) => {
     const box = el.getBoundingClientRect()
-    if (box.width <= 1 || box.height <= 1 || getComputedStyle(el).visibility === 'hidden') return false
+    const style = getComputedStyle(el)
+    if (box.width <= 1 || box.height <= 1 || style.visibility !== 'visible') return false
+    /* moved off the page to the left or top, or clipped away: there for a screen reader alone */
+    if (
+      box.right <= 0 ||
+      box.bottom <= 0 ||
+      /inset\(50%/.test(style.clipPath) ||
+      /rect\(0(px)?,? 0(px)?/.test(style.clip)
+    )
+      return false
     for (let at: Element | null = el; at; at = at.parentElement) if (getComputedStyle(at).opacity === '0') return false
     return true
   }
-  /* each blob: URL read once a call, every text naming it waiting on the same read, and no more
-     than 6 MB carried in all (as for files), read in order so the same page spends it the same way */
+  /* each blob: URL read once a call, every text naming it waiting on the same read; what is carried
+     (blob: and, for the CLI, files) shares 6 MB a call, charged for each copy spliced in, read in
+     order so the same page spends it the same way */
   const blobReads = new Map<string, Promise<string | null>>()
-  let blobBudget = 6_000_000
+  let carryBudget = 6_000_000
   const readBlob = async (url: string): Promise<string | null> => {
     try {
       const blob = await (await fetch(url)).blob()
-      if (blob.size > 400_000 || blob.size > blobBudget) return null
-      blobBudget -= blob.size
+      if (blob.size > 400_000) return null
       return await new Promise<string>((resolve, reject) => {
         const reader = new FileReader()
         reader.onload = () => resolve(String(reader.result))
@@ -133,7 +142,10 @@ export async function storybookPage({
       const url = match[0]
       if (!blobReads.has(url)) blobReads.set(url, readBlob(url))
       const data = await blobReads.get(url)
-      if (data) next = next.split(url).join(data)
+      const copies = next.split(url).length - 1
+      if (!data || data.length * copies > carryBudget) continue
+      carryBudget -= data.length * copies
+      next = next.split(url).join(data)
     }
     return next
   }
@@ -372,8 +384,9 @@ export async function storybookPage({
       if (!painted.length)
         warnings.push(`its ${select} element does not paint (transparent, hidden or 1px); captured as it is`)
       root = first
-      const others = painted.filter((el) => !first.contains(el) && !el.contains(first)).length
-      if (others) warnings.push(`the story draws ${others + 1} elements matching ${select}; the first was captured`)
+      const outermost = painted.filter((el) => !painted.some((other) => other !== el && other.contains(el)))
+      if (outermost.length > 1)
+        warnings.push(`the story draws ${outermost.length} elements matching ${select}; the first was captured`)
     }
     if (!root) {
       /* nothing in the story's root: a dialog or popover drew in a portal */
@@ -568,7 +581,6 @@ export async function storybookPage({
     let faceTexts = fontFaces
     if (inline) {
       const MAX_FILE = 400_000
-      let budget = 6_000_000
       const cache = new Map<string, string | null>()
       const toData = async (url: string): Promise<string | null> => {
         if (cache.has(url)) return cache.get(url)!
@@ -577,8 +589,8 @@ export async function storybookPage({
           const response = await fetch(url)
           if (!response.ok) return null
           const blob = await response.blob()
-          if (blob.size > MAX_FILE || blob.size > budget) return null
-          budget -= blob.size
+          if (blob.size > MAX_FILE || blob.size > carryBudget) return null
+          carryBudget -= blob.size
           const data = await new Promise<string>((resolve, reject) => {
             const reader = new FileReader()
             reader.onload = () => resolve(String(reader.result))

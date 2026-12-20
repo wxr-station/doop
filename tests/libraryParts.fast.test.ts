@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseFragment, serializeOuter, type DefaultTreeAdapterTypes as Tree } from 'parse5'
-import { compactDocument, contextOfDefs, expandUses } from '../shared/componentEngine.ts'
+import { compactDocument, contextOfDefs, expandUses, findMarked, reconcileInstance } from '../shared/componentEngine.ts'
+import { DOOP_ATTR } from '../shared/doopAttrs.ts'
 import type { ComponentDef } from '../shared/components.ts'
 import { renderedMarkerOf, useLibraryParts, type LibraryPart } from '../shared/libraryParts.ts'
 import { markerNamesIt, ownPartSelector } from '../shared/renderedConvention.ts'
@@ -267,6 +268,15 @@ describe('a screen’s library parts as instances', () => {
     )
     expect(unknown).toContain('Log a drink')
     expect(unknown).toContain('&quot;html&quot;:&quot;Save&quot;')
+    const saved = findMarked(out, DOOP_ATTR.instance).find((found) => found.el.tagName === 'button')!
+    expect(
+      reconcileInstance(
+        saved.el,
+        contextOfDefs(() => [card]),
+      )?.overrides.parts,
+    ).toMatchObject({
+      r0: { captured: true, html: 'Save' },
+    })
   })
 
   it('keeps an attribute that is no value of its prop as captured, leaving the prop at its default', () => {
