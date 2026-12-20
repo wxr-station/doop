@@ -360,9 +360,13 @@ export async function storybookPage({
     if (select) {
       /* the first match that paints, in the story's root before the page (a portal): a match
          nobody sees would capture as a blank component */
-      const matches = [...(holder?.querySelectorAll(select) ?? []), ...document.querySelectorAll(select)]
-      root = matches.find(paints) ?? null
-      if (!root) throw new Error(`nothing in the story matches ${select} and paints`)
+      const matches = [...new Set([...(holder?.querySelectorAll(select) ?? []), ...document.querySelectorAll(select)])]
+      const painted = matches.filter(paints)
+      const first = painted[0]
+      if (!first) throw new Error(`nothing in the story matches ${select} and paints`)
+      root = first
+      const others = painted.filter((el) => !first.contains(el) && !el.contains(first)).length
+      if (others) warnings.push(`the story draws ${others + 1} elements matching ${select}; the first was captured`)
     }
     if (!root) {
       /* nothing in the story's root: a dialog or popover drew in a portal */

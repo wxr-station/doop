@@ -228,8 +228,8 @@ export function Stage({
 }: {
   onAddFrame: () => void
   /** the canvas the address opens: until the store holds it, the one before it is still there
-   *  (it leaves a navigation late), and a link (`?component=`, `?frame=`) is not read against it.
-   *  A stage shown alone (a test) leaves it out and reads the store's */
+   *  (it leaves a navigation late), so the camera's placing on page entry, links (`?component=`,
+   *  `?frame=`, `?comment=`) included, waits for it. A stage shown alone (a test) leaves it out */
   routeCanvasId?: string
   /** px the top bar, floating panels and islands cover at each of the
    *  stage's edges — fits centre in what is left, and there is no room

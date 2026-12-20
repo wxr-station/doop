@@ -180,7 +180,11 @@ page: [INDEX.md](INDEX.md).
   two components goes to the one its marker names. An app's import writes every part of its screens that a published library
   component of its workspace declares as a `<doop-use>` of that component, taken up linked first
   (`import_component`), with the captured root (tag, attributes) and children as its overrides, so the screen
-  renders the captured markup exactly and stays pixel-identical; its props come from the mapped attributes. A part
+  renders the captured markup exactly and stays pixel-identical; its props come from the mapped attributes. The
+  screen keeps its own rules for the classes drawn inside such an instance (the library's classes as the app loaded
+  them, an app utility class, a sub-element's class: the kit rewrote the library component's own to prop rules, so
+  nothing else styles them), and a drawn instance's marker holds its captured root, its children read back from the
+  DOM (`shared/componentCss.ts`, `persistedParts` and `readInstance` in `shared/componentEngine.ts`). A part
   that cannot be (no root key in the published template, two components marked alike, a prop or slot of the screen
   bound inside it, a library component the canvas cannot take up) stays as captured markup, and each component's
   result lists both under `library`. Tests:

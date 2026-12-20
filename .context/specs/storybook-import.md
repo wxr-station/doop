@@ -152,7 +152,9 @@ not flat markup, so "Go to main component" opens the library and a comment on on
   ancestor's marker.
 - **A capture, not a live instance.** Its look is its overrides, so changing a prop in Doop or a newer
   publication of the library does not restyle it; resetting its overrides gives the library's own
-  rendering, and the app's next push brings what the app draws then. The import's notes say so.
+  rendering (the screen's rules for the library's classes, as the app loaded them, still reach it there:
+  the capture needs them, since the kit rewrote the library component's own classes to prop rules), and
+  the app's next push brings what the app draws then. The import's notes say so.
 - **Flat, and said**: a part whose published template has no root key, one the screen binds a prop or
   slot inside, an ambiguous marker, or a component the canvas cannot take up (an id it has as its own)
   stays as captured markup. Each component's result has `library`: the instances by component and
