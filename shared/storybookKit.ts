@@ -79,13 +79,16 @@ function setAttr(el: Element, name: string, value: string | undefined) {
 const classesOf = (el: Element) => (attr(el, 'class') ?? '').split(/\s+/).filter(Boolean)
 const setClasses = (el: Element, classes: string[]) =>
   setAttr(el, 'class', classes.length ? classes.join(' ') : undefined)
-const shapeOf = (els: Element[]) =>
+/** What a render's markup is, but its classes, and on its root the attributes a prop shows as
+ *  (`data-<prop>`, `aria-*`): a library marking its props there (shared/libraryParts.ts)
+ *  still varies only in CSS. */
+const shapeOf = (els: Element[], propAttrs: ReadonlySet<string>) =>
   JSON.stringify(
-    els.map((el) => [
+    els.map((el, index) => [
       el.tagName,
       el.childNodes.map((child) => child.nodeName),
       el.attrs
-        .filter((a) => a.name !== 'class')
+        .filter((a) => a.name !== 'class' && !(index === 0 && (propAttrs.has(a.name) || a.name.startsWith('aria-'))))
         .sort((a, b) => a.name.localeCompare(b.name))
         .map((a) => [a.name, a.value]),
       el.childNodes.filter((child): child is Tree.TextNode => child.nodeName === '#text').map((child) => child.value),
@@ -334,10 +337,11 @@ function planVariants(baseRoot: Element, capture: ComponentCapture): VariantPlan
       capture: variant.capture,
     })
   }
-  const baseShape = shapeOf(base.elements)
-  const sameShape = renders.filter((render) => shapeOf(render.elements) === baseShape)
+  const propAttrs = new Set(capture.props.map((prop) => `data-${prop.name}`))
+  const baseShape = shapeOf(base.elements, propAttrs)
+  const sameShape = renders.filter((render) => shapeOf(render.elements, propAttrs) === baseShape)
   for (const render of renders)
-    if (render !== base && shapeOf(render.elements) !== baseShape) {
+    if (render !== base && shapeOf(render.elements, propAttrs) !== baseShape) {
       const [prop, value] = Object.entries(render.shows).find(([name, shown]) => shown !== defaults[name]) ?? ['', '']
       notes.push(
         `${prop}=${value} changes the markup, not only classes: Doop variants are CSS, so only its root's classes were kept`,

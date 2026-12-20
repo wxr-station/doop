@@ -248,6 +248,17 @@ describe('building a component from captures', () => {
     expect(built.css).toContain('.sb-root[data-variant="outline"] { border-width: 1px; }')
   })
 
+  it('takes a root attribute that follows a prop as a CSS variant, not a markup change', () => {
+    const marked = capture()
+    marked.base.html = marked.base.html.replace('<button ', '<button data-variant="solid" aria-busy="false" ')
+    marked.variants[0]!.capture!.html = marked.variants[0]!.capture!.html.replace(
+      '<button ',
+      '<button data-variant="outline" aria-busy="true" ',
+    )
+    const built = buildKit([marked]).components[0]!
+    expect(built.notes.join('\n')).not.toContain('changes the markup')
+  })
+
   it('carries token and local variables referenced only by a variant', () => {
     const input = capture()
     const variant = input.variants[0]!.capture!

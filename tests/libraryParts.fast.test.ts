@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest'
 import { parseFragment, serializeOuter, type DefaultTreeAdapterTypes as Tree } from 'parse5'
 import { contextOfDefs, expandUses } from '../shared/componentEngine.ts'
 import type { ComponentDef } from '../shared/components.ts'
-import { markerNamesIt, renderedMarkerOf, useLibraryParts, type LibraryPart } from '../shared/libraryParts.ts'
+import {
+  markerNamesIt,
+  ownPartSelector,
+  renderedMarkerOf,
+  useLibraryParts,
+  type LibraryPart,
+} from '../shared/libraryParts.ts'
 import type { ComponentCapture } from '../shared/storybookAcquire.ts'
 import type { StoryCapture } from '../shared/storybookCapture.ts'
 
@@ -54,6 +60,19 @@ const buttonCapture: ComponentCapture = {
   ],
   warnings: [],
 }
+
+describe('the part of a library story that is the component', () => {
+  it('names it by the convention’s class or attribute', () => {
+    expect(ownPartSelector('ArmedButton', { classPrefix: 'ui-' })).toBe('.ui-armed-button')
+    expect(ownPartSelector('Stat Tile', { attribute: 'data-component' })).toBe(
+      '[data-component="stat-tile" i], [data-component="StatTile" i]',
+    )
+    expect(ownPartSelector('Button', { attribute: 'data-component' })).toBe(
+      '[data-component="button" i], [data-component="Button" i]',
+    )
+    expect(ownPartSelector('Button', { classPrefix: 'ui.' })).toBeUndefined()
+  })
+})
 
 describe('the marker a library component is recognised by', () => {
   it('takes the prefixed classes every render wears, and the attributes its props show as', () => {

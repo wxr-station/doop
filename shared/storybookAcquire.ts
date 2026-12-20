@@ -123,9 +123,15 @@ export interface AcquireOptions {
   storyId?: string
   /** a CSS selector for the part of the story that is the component */
   select?: string
+  /** without `select`: the part to take when the story holds one (the element a library's
+   *  convention marks as this component), else the story's own root */
+  prefer?: string
   /** told as each render lands */
   onStep?: (what: string) => void
 }
+
+/** what the story page says when `select` finds nothing (shared/storybookCapture.ts) */
+const NOTHING_MATCHES = 'nothing in the story matches'
 
 export async function acquireComponent(
   tab: StoryTab,
@@ -135,7 +141,7 @@ export async function acquireComponent(
 ): Promise<ComponentCapture> {
   let storyId = options.storyId ?? component.baseStoryId
   const inline = options.inline ?? false
-  const select = options.select
+  let select = options.select
   await tab.colorScheme?.(false)
   await tab.open(storyUrl(base, storyId))
   let { meta } = await ask(tab, { kind: 'meta' }, 'meta')
@@ -152,7 +158,17 @@ export async function acquireComponent(
   if (meta.error) throw new Error(`Storybook could not render ${storyId}: ${meta.error}`)
   const { props, texts } = propsOf(meta.argTypes)
   const warnings: string[] = []
-  const { capture: baseCapture } = await ask(tab, { kind: 'capture', inline, ...(select ? { select } : {}) }, 'capture')
+  let preferred: StoryCapture | undefined
+  if (!select && options.prefer) {
+    try {
+      preferred = (await ask(tab, { kind: 'capture', inline, select: options.prefer }, 'capture')).capture
+      select = options.prefer
+    } catch (error) {
+      if (!(error instanceof Error && error.message.startsWith(NOTHING_MATCHES))) throw error
+    }
+  }
+  const baseCapture =
+    preferred ?? (await ask(tab, { kind: 'capture', inline, ...(select ? { select } : {}) }, 'capture')).capture
   warnings.push(...baseCapture.warnings)
   const screenshot = await tab.screenshot?.()
 

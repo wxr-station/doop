@@ -58,6 +58,31 @@ function namesIt(token: string, name: string, prefix?: string): boolean {
   return squash(token) === own || squash(token.replace(/^[^-_]*[-_]/, '')) === own
 }
 
+const IDENT = /^-?[A-Za-z_][\w-]*$/
+const kebab = (name: string) =>
+  name
+    .trim()
+    .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
+    .replace(/[^A-Za-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .toLowerCase()
+
+/** The element a story draws that the convention marks as this component (`.ui-armed-button`,
+ *  `[data-component="armed-button" i]`), for a capture to take in place of a story root that
+ *  is a wrapper or holds more (a trigger beside a dialog). Undefined when no plain selector says it. */
+export function ownPartSelector(name: string, convention: RenderedConvention): string | undefined {
+  const own = kebab(name)
+  if (!own) return undefined
+  const selectors: string[] = []
+  const cls = `${convention.classPrefix ?? ''}${own}`
+  if (convention.classPrefix && IDENT.test(cls)) selectors.push(`.${cls}`)
+  if (convention.attribute && /^[A-Za-z_][\w:.-]*$/.test(convention.attribute) && !convention.attribute.includes(':')) {
+    for (const value of new Set([own, name.replace(/\s+/g, '')]))
+      if (/^[\w-]+$/.test(value)) selectors.push(`[${convention.attribute}="${value}" i]`)
+  }
+  return selectors.length ? selectors.join(', ') : undefined
+}
+
 /** Whether a marker names the component it belongs to, rather than one it renders or wraps. */
 export function markerNamesIt(marker: RenderedMarker, name: string): boolean {
   if (marker.value !== undefined && namesIt(marker.value, name, '')) return true

@@ -111,6 +111,17 @@ describe.skipIf(!findBrowserPath())('capturing a Storybook story', () => {
     expect(await family()).toBe('monospace')
   })
 
+  it('takes the part a library convention marks where the story draws one, else the story root', async () => {
+    const base = new URL(fixtureUrl(''))
+    const marked = await acquireComponent(tab(), base, component, { prefer: '.label' })
+    expect(marked.base.html).toBe('<span class="label">Save changes</span>')
+    expect(marked.variants.find((v) => v.prop === 'variant')?.capture?.html).toBe(
+      '<span class="label">Save changes</span>',
+    )
+    const unmarked = await acquireComponent(tab(), base, component, { prefer: '.no-such-part' })
+    expect(unmarked.base.html).toMatch(/^<button class="btn btn-solid/)
+  })
+
   it('captures the selected label at its desktop size on a touch-only renderer', async () => {
     await page.setViewport({ width: 1280, height: 900, hasTouch: true })
     const base = new URL(fixtureUrl(''))
