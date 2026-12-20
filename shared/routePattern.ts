@@ -45,6 +45,8 @@ const ROUTES = [
   '/api/agents/:id',
   '/api/agents/builtin',
   '/api/agents/builtin/:id',
+  '/api/agents/default',
+  '/api/agents/icon',
   '/api/analytics-config',
   '/api/auth/admin/ban-user',
   '/api/auth/admin/impersonate-user',
