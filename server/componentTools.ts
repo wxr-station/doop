@@ -78,6 +78,12 @@ const renderedSchema = z
       .describe('Classes its root always wears in the app, e.g. ["ui-button"]'),
     attribute: z.string().regex(MARKER_NAME).max(100).optional().describe('Or an attribute its root carries…'),
     value: z.string().max(200).optional().describe('…with this value naming it'),
+    prefix: z
+      .string()
+      .regex(/^[^\s]+$/)
+      .max(50)
+      .optional()
+      .describe('The class prefix, e.g. "ui-": what follows it names the component'),
     props: z
       .record(z.string().regex(MARKER_NAME).max(100), z.string().max(100))
       .optional()

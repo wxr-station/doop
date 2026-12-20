@@ -59,6 +59,7 @@ describe('the marker a library component is recognised by', () => {
   it('takes the prefixed classes every render wears, and the attributes its props show as', () => {
     expect(renderedMarkerOf(buttonCapture, { classPrefix: 'ui-' })).toEqual({
       classes: ['ui-button'],
+      prefix: 'ui-',
       props: { 'data-variant': 'variant', 'data-full': 'full', 'aria-pressed': 'pressed' },
     })
   })
@@ -76,16 +77,17 @@ describe('the marker a library component is recognised by', () => {
     })
   })
 
-  it('takes the class naming the component alone, leaving out a modifier no control happened to vary', () => {
+  it('leaves out a modifier class no control happened to vary', () => {
     const fixed: ComponentCapture = {
       ...buttonCapture,
       props: [],
       base: story('<button class="ui-button ui-button--md ui-icon-button">Go</button>'),
       variants: [],
     }
-    expect(renderedMarkerOf(fixed, { classPrefix: 'ui-' })).toEqual({ classes: ['ui-button'] })
-    const unnamed = { ...fixed, name: 'Plain', base: story('<b class="ui-btn ui-btn--md ui-x">Go</b>') }
-    expect(renderedMarkerOf(unnamed, { classPrefix: 'ui-' })).toEqual({ classes: ['ui-btn', 'ui-x'] })
+    expect(renderedMarkerOf(fixed, { classPrefix: 'ui-' })).toEqual({
+      classes: ['ui-button', 'ui-icon-button'],
+      prefix: 'ui-',
+    })
   })
 
   it('says when the marker belongs to another component the story renders', () => {
@@ -95,6 +97,8 @@ describe('the marker a library component is recognised by', () => {
     expect(markerNamesIt(marker, 'ArmedButton')).toBe(false)
     expect(markerNamesIt(marker, 'Button')).toBe(true)
     expect(markerNamesIt({ attribute: 'data-jui', value: 'icon-button' }, 'IconButton')).toBe(true)
+    expect(markerNamesIt({ classes: ['acme-ui-button'], prefix: 'acme-ui-' }, 'Button')).toBe(true)
+    expect(markerNamesIt({ classes: ['acme-ui-button'], prefix: 'acme-ui-' }, 'UiButton')).toBe(false)
   })
 
   it('maps an enum whose unset value leaves the attribute out', () => {
@@ -110,6 +114,17 @@ describe('the marker a library component is recognised by', () => {
       ],
     }
     expect(renderedMarkerOf(tone, { classPrefix: 'ui-' })?.props).toEqual({ 'data-tone': 'tone' })
+    /* left out for a value that is not the default: an instance would read it back as the default */
+    const off = { ...tone, props: [{ ...tone.props[0]!, default: 'warm' }] }
+    const offBase = {
+      ...off,
+      base: story('<b class="ui-badge" data-tone="warm">x</b>'),
+      variants: [
+        { prop: 'tone', value: '(none)', capture: story('<b class="ui-badge">x</b>') },
+        { prop: 'tone', value: 'cool', capture: story('<b class="ui-badge" data-tone="cool">x</b>') },
+      ],
+    }
+    expect(renderedMarkerOf(offBase, { classPrefix: 'ui-' })?.props).toBeUndefined()
   })
 
   it('is nothing when the root carries no mark of the convention', () => {
@@ -270,6 +285,18 @@ describe('a screen’s library parts as instances', () => {
     const armed = partOf({ ...button, id: 'carmed0000', name: 'ArmedButton' }, { classes: ['ui-button'] })
     const result = useLibraryParts('<main><button class="ui-button">Go</button></main>', [armed, parts[0]!])
     expect([...result.used.keys()]).toEqual([button.id])
+  })
+
+  it('gives a variant wearing its base class too to the variant', () => {
+    const icon = partOf(
+      { ...button, id: 'cicon00000', name: 'IconButton' },
+      { classes: ['ui-button', 'ui-icon-button'], prefix: 'ui-' },
+    )
+    const result = useLibraryParts('<main><button class="ui-button ui-icon-button">Go</button></main>', [
+      parts[0]!,
+      icon,
+    ])
+    expect([...result.used.keys()]).toEqual([icon.id])
   })
 
   it('says when two library components are marked alike', () => {

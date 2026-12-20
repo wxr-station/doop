@@ -61,7 +61,7 @@ function namesIt(token: string, name: string, prefix?: string): boolean {
 /** Whether a marker names the component it belongs to, rather than one it renders or wraps. */
 export function markerNamesIt(marker: RenderedMarker, name: string): boolean {
   if (marker.value !== undefined && namesIt(marker.value, name, '')) return true
-  return !!marker.classes?.some((cls) => namesIt(cls, name))
+  return !!marker.classes?.some((cls) => namesIt(cls, name, marker.prefix))
 }
 
 /** A prop's value as a root attribute shows it: equal, or present (not "false") for a boolean. */
@@ -98,11 +98,15 @@ function attributeOf(
   const showsAll = (name: string) => renders.every((render) => shows(prop, render.value, attrOf(render.root, name)))
   /* an enum may leave the attribute out for one value (a control's "(none)", the default look): the
      others must show theirs */
+  /* only the default may: an instance reading no attribute is left at its default */
   const showsBut = (name: string) => {
-    const absent = new Set(renders.filter((render) => attrOf(render.root, name) === undefined).map((r) => r.value))
+    const absent = renders.filter((render) => attrOf(render.root, name) === undefined)
     const present = renders.filter((render) => attrOf(render.root, name) !== undefined)
     return (
-      absent.size === 1 && present.length > 0 && present.every((render) => attrOf(render.root, name) === render.value)
+      absent.length > 0 &&
+      absent.every((render) => render.value === prop.default) &&
+      present.length > 0 &&
+      present.every((render) => render.value !== prop.default && attrOf(render.root, name) === render.value)
     )
   }
   return (
@@ -136,13 +140,11 @@ export function renderedMarkerOf(
     const blocks = shared.filter((cls) => !MODIFIER.test(cls))
     /* the class naming this component is its marker, alone: a story's root may wear others (a
        component that renders a Button wears `ui-button` too) */
-    const own = shared.filter((cls) => namesIt(cls, capture.name, prefix))
-    const classes = own.length
-      ? own
-      : blocks.length
-        ? blocks
-        : [...shared].sort((a, b) => a.length - b.length).slice(0, 1)
-    if (classes.length) marker.classes = classes
+    const classes = blocks.length ? blocks : [...shared].sort((a, b) => a.length - b.length).slice(0, 1)
+    if (classes.length) {
+      marker.classes = classes
+      marker.prefix = prefix
+    }
   }
   const attribute = convention.attribute
   const value = attribute ? attrOf(base, attribute) : undefined

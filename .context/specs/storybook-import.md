@@ -112,11 +112,11 @@ not flat markup, so "Go to main component" opens the library and a comment on on
   The convention is kept on the source per component, so a run not told it (Sync now) reads the same.
   Each component then keeps, in `code.rendered`, what its root is recognised by (the classes with that
   prefix every render of it wears, modifiers with `--` or `__` left out, or the attribute and its value;
-  an attribute alone never marks; the class naming the component, `ui-armed-button` for ArmedButton,
-  alone when its root wears one) and which root attributes its props
+  an attribute alone never marks; the prefix is kept, so what follows it says which component a class
+  names) and which root attributes its props
   show as: for each enum or boolean prop, the attribute whose value follows the prop across its
   renders (`data-<prop>` first, then `aria-*`; a boolean as present or absent; an enum's `data-<prop>` may
-  be absent for one value, a control's unset option). A story whose root is another component (one it
+  be absent for its default alone, a control's unset option). A story whose root is another component (one it
   renders, or a wrapper) records that one's marker, and its notes say so. A person or agent can
   set `code.rendered` on any component too (`create_component` / `update_component`). Publishing carries
   it in the snapshot.

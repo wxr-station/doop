@@ -79,6 +79,9 @@ export interface RenderedMarker {
   attribute?: string
   /** … with this value, `button` */
   value?: string
+  /** the class prefix the library was imported with, `ui-`: what is left of a class names the
+   *  component (`ui-armed-button`, ArmedButton) */
+  prefix?: string
   /** root attribute → prop: `data-variant` → `variant`, `aria-pressed` → `pressed` */
   props?: Record<string, string>
 }

@@ -569,7 +569,7 @@ function buildComponent(
     notes.push('its root carries no mark of the library’s convention: apps’ screens cannot recognise it')
   if (rendered && !markerNamesIt(rendered, capture.name))
     notes.push(
-      `its story's root is marked ${[...(rendered.classes ?? []), rendered.value].filter(Boolean).join(' ')}, which does not name it (another component it renders or sits in?): where that component's own marker is published too, apps' parts go to that one`,
+      `its story's root is marked ${[...(rendered.classes ?? []), ...(rendered.attribute ? [`${rendered.attribute}="${rendered.value}"`] : [])].join(' ')}, which does not name it (another component it renders or sits in?): where that component's own marker is published too, apps' parts go to that one`,
     )
   const built = {
     title: capture.title,
