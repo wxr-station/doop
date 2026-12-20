@@ -19,6 +19,7 @@ import { createRequire } from 'node:module'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { acquireComponent, type ComponentCapture, type StoryTab } from '../shared/storybookAcquire.ts'
+import { ownPartSelector } from '../shared/libraryParts.ts'
 import { CAPTURE_ROOT_ATTR, storybookPage, type StoryCommand } from '../shared/storybookCapture.ts'
 import { groupComponents, parseStoryIndex, storybookBase, type StorybookComponent } from '../shared/storybookIndex.ts'
 
@@ -321,7 +322,15 @@ async function main() {
     for (const component of wanted) {
       const tab = await browser.tab()
       try {
-        captures.push(await acquireComponent(tab, base, component, { inline: true }))
+        /* a library's story may draw more than the component (a wrapper, a trigger beside a dialog):
+           the element its convention marks as this component, where it draws one */
+        const prefer = renderedAs
+          ? ownPartSelector(component.name, {
+              ...(renderedAs.class_prefix ? { classPrefix: renderedAs.class_prefix } : {}),
+              ...(renderedAs.attribute ? { attribute: renderedAs.attribute } : {}),
+            })
+          : undefined
+        captures.push(await acquireComponent(tab, base, component, { inline: true, ...(prefer ? { prefer } : {}) }))
         console.log(`  rendered ${component.name}`)
       } catch (error) {
         console.warn(`  ${component.name}: ${error instanceof Error ? error.message : String(error)}`)

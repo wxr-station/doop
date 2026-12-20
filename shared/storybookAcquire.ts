@@ -45,6 +45,8 @@ export interface ComponentCapture {
   variants: { prop: string; value: string; capture?: StoryCapture; error?: string }[]
   /** custom properties whose value differs in dark */
   darkVars?: Record<string, string>
+  /** the selector its root was taken by, when a library's convention (`prefer`) picked it */
+  preferred?: string
   /** base64 PNG of the base render, for the fidelity check */
   screenshot?: string
   warnings: string[]
@@ -123,9 +125,15 @@ export interface AcquireOptions {
   storyId?: string
   /** a CSS selector for the part of the story that is the component */
   select?: string
+  /** without `select`: the part to take when the story holds one (the element a library's
+   *  convention marks as this component), else the story's own root */
+  prefer?: string
   /** told as each render lands */
   onStep?: (what: string) => void
 }
+
+/** what the story page says when `select` finds nothing (shared/storybookCapture.ts) */
+const NOTHING_MATCHES = 'nothing in the story matches'
 
 export async function acquireComponent(
   tab: StoryTab,
@@ -135,7 +143,7 @@ export async function acquireComponent(
 ): Promise<ComponentCapture> {
   let storyId = options.storyId ?? component.baseStoryId
   const inline = options.inline ?? false
-  const select = options.select
+  let select = options.select
   await tab.colorScheme?.(false)
   await tab.open(storyUrl(base, storyId))
   let { meta } = await ask(tab, { kind: 'meta' }, 'meta')
@@ -152,7 +160,17 @@ export async function acquireComponent(
   if (meta.error) throw new Error(`Storybook could not render ${storyId}: ${meta.error}`)
   const { props, texts } = propsOf(meta.argTypes)
   const warnings: string[] = []
-  const { capture: baseCapture } = await ask(tab, { kind: 'capture', inline, ...(select ? { select } : {}) }, 'capture')
+  let preferred: StoryCapture | undefined
+  if (!select && options.prefer) {
+    try {
+      preferred = (await ask(tab, { kind: 'capture', inline, select: options.prefer }, 'capture')).capture
+      select = options.prefer
+    } catch (error) {
+      if (!(error instanceof Error && error.message.startsWith(NOTHING_MATCHES))) throw error
+    }
+  }
+  const baseCapture =
+    preferred ?? (await ask(tab, { kind: 'capture', inline, ...(select ? { select } : {}) }, 'capture')).capture
   warnings.push(...baseCapture.warnings)
   const screenshot = await tab.screenshot?.()
 
@@ -173,8 +191,14 @@ export async function acquireComponent(
       if (rendered.error) {
         variants.push({ prop: prop.name, value: String(value), error: rendered.error })
       } else {
-        const { capture } = await ask(tab, { kind: 'capture', inline, ...(select ? { select } : {}) }, 'capture')
-        variants.push({ prop: prop.name, value: String(value), capture })
+        try {
+          const { capture } = await ask(tab, { kind: 'capture', inline, ...(select ? { select } : {}) }, 'capture')
+          variants.push({ prop: prop.name, value: String(value), capture })
+        } catch (error) {
+          /* the part the convention marks, gone at this value (a dialog closed): no render of it */
+          if (!(preferred && error instanceof Error && error.message.startsWith(NOTHING_MATCHES))) throw error
+          variants.push({ prop: prop.name, value: String(value), error: `${error.message} at this value` })
+        }
       }
       const reset = await ask(tab, { kind: 'args', args: {}, reset: true }, 'rendered')
       if (reset.error) throw new Error(`could not restore the story defaults: ${reset.error}`)
@@ -204,6 +228,7 @@ export async function acquireComponent(
     base: baseCapture,
     variants,
     ...(darkVars ? { darkVars } : {}),
+    ...(preferred ? { preferred: select } : {}),
     ...(screenshot ? { screenshot: screenshot.toString('base64') } : {}),
     warnings,
   }

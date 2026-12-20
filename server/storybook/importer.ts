@@ -8,7 +8,7 @@ import {
   type StorybookComponent,
 } from '../../shared/storybookIndex.ts'
 import { buildKit, type KitComponent } from '../../shared/storybookKit.ts'
-import type { RenderedConvention } from '../../shared/libraryParts.ts'
+import { ownPartSelector, type RenderedConvention } from '../../shared/libraryParts.ts'
 import {
   FIDELITY_WARNING,
   MAX_STORYBOOK_COMPONENTS,
@@ -86,7 +86,7 @@ export async function readStorybook(raw: string): Promise<{ base: URL; component
 
 async function acquire(
   base: URL,
-  wanted: { component: StorybookComponent; pick: StorybookSourceComponent }[],
+  wanted: { component: StorybookComponent; pick: StorybookSourceComponent; prefer?: string }[],
   report: (status: string) => void,
 ): Promise<{ captures: ComponentCapture[]; failed: { title: string; reason: string }[] }> {
   const captures: ComponentCapture[] = []
@@ -95,7 +95,7 @@ async function acquire(
   await Promise.all(
     Array.from({ length: Math.min(PARALLEL_TABS, queue.length) }, async () => {
       for (let next = queue.shift(); next; next = queue.shift()) {
-        const { component, pick } = next
+        const { component, pick, prefer } = next
         report(`Rendering ${component.name}`)
         /* a page each: the renderer closes a page held past its lease */
         const tab = await openStoryTab()
@@ -103,7 +103,7 @@ async function acquire(
           captures.push(
             await acquireComponent(tab, base, component, {
               ...(pick.storyId ? { storyId: pick.storyId } : {}),
-              ...(pick.select ? { select: pick.select } : {}),
+              ...(pick.select ? { select: pick.select } : prefer ? { prefer } : {}),
             }),
           )
         } catch (error) {
@@ -426,16 +426,29 @@ export async function runStorybookImport(input: StorybookImportInput): Promise<S
   total = wantedTitles.size * 2 + 3
 
   const results: StorybookComponentResult[] = []
+  /* the library convention this run was given, else the one an earlier import kept (Sync now) */
+  const conventionOf = (title: string) => input.rendered ?? known.get(title)?.rendered
   let captures: ComponentCapture[]
   if (input.captures) {
     captures = input.captures.filter((capture) => wantedTitles.has(capture.title))
+    /* captured elsewhere (the CLI) without the convention an earlier import kept: its root may be
+       the story's wrapper where a capture told it takes the marked part */
+    for (const capture of captures) {
+      const convention = conventionOf(capture.title)
+      if (!input.rendered && convention && !capture.preferred && ownPartSelector(capture.name, convention))
+        capture.warnings.push(
+          'captured without the library’s convention (the CLI’s --rendered-class-prefix or --rendered-attribute): a story drawing more than the component is taken whole',
+        )
+    }
   } else {
     const { components } = await readStorybook(url)
     const byTitle = new Map(components.map((component) => [component.title, component]))
-    const wanted: { component: StorybookComponent; pick: StorybookSourceComponent }[] = []
+    const wanted: { component: StorybookComponent; pick: StorybookSourceComponent; prefer?: string }[] = []
     for (const title of wantedTitles) {
       const component = byTitle.get(title)
-      if (component) wanted.push({ component, pick: known.get(title) ?? { title } })
+      const convention = conventionOf(title)
+      const prefer = component && convention ? ownPartSelector(component.name, convention) : undefined
+      if (component) wanted.push({ component, pick: known.get(title) ?? { title }, ...(prefer ? { prefer } : {}) })
       else
         results.push({
           title,
@@ -457,8 +470,6 @@ export async function runStorybookImport(input: StorybookImportInput): Promise<S
   }
 
   report('Building components', true)
-  /* the library convention this run was given, else the one an earlier import kept (Sync now) */
-  const conventionOf = (title: string) => input.rendered ?? known.get(title)?.rendered
   const kit = buildKit(captures, { rendered: conventionOf })
   for (const skipped of kit.skipped)
     results.push({

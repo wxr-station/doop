@@ -79,13 +79,19 @@ function setAttr(el: Element, name: string, value: string | undefined) {
 const classesOf = (el: Element) => (attr(el, 'class') ?? '').split(/\s+/).filter(Boolean)
 const setClasses = (el: Element, classes: string[]) =>
   setAttr(el, 'class', classes.length ? classes.join(' ') : undefined)
-const shapeOf = (els: Element[]) =>
+/** What a render's markup is, but its classes, and on its root a `data-<prop>` holding the value
+ *  the render shows: what Doop stamps there itself, so a library marking its props that way
+ *  (shared/libraryParts.ts) still varies only in CSS. Any other attribute differing is markup. */
+const shapeOf = (els: Element[], shows: Record<string, string>) =>
   JSON.stringify(
-    els.map((el) => [
+    els.map((el, index) => [
       el.tagName,
       el.childNodes.map((child) => child.nodeName),
       el.attrs
-        .filter((a) => a.name !== 'class')
+        .filter(
+          (a) =>
+            a.name !== 'class' && !(index === 0 && a.name.startsWith('data-') && shows[a.name.slice(5)] === a.value),
+        )
         .sort((a, b) => a.name.localeCompare(b.name))
         .map((a) => [a.name, a.value]),
       el.childNodes.filter((child): child is Tree.TextNode => child.nodeName === '#text').map((child) => child.value),
@@ -334,10 +340,10 @@ function planVariants(baseRoot: Element, capture: ComponentCapture): VariantPlan
       capture: variant.capture,
     })
   }
-  const baseShape = shapeOf(base.elements)
-  const sameShape = renders.filter((render) => shapeOf(render.elements) === baseShape)
+  const baseShape = shapeOf(base.elements, base.shows)
+  const sameShape = renders.filter((render) => shapeOf(render.elements, render.shows) === baseShape)
   for (const render of renders)
-    if (render !== base && shapeOf(render.elements) !== baseShape) {
+    if (render !== base && shapeOf(render.elements, render.shows) !== baseShape) {
       const [prop, value] = Object.entries(render.shows).find(([name, shown]) => shown !== defaults[name]) ?? ['', '']
       notes.push(
         `${prop}=${value} changes the markup, not only classes: Doop variants are CSS, so only its root's classes were kept`,
@@ -567,6 +573,10 @@ function buildComponent(
   }
   if (convention && !rendered)
     notes.push('its root carries no mark of the library’s convention: apps’ screens cannot recognise it')
+  if (capture.preferred)
+    notes.push(
+      `captured from its ${capture.preferred} element, the part of the story the library's convention marks as it`,
+    )
   if (rendered && !markerNamesIt(rendered, capture.name))
     notes.push(
       `its story's root is marked ${[...(rendered.classes ?? []), ...(rendered.attribute ? [`${rendered.attribute}="${rendered.value}"`] : [])].join(' ')}, which does not name it (another component it renders or sits in?): where that component's own marker is published too, apps' parts go to that one`,

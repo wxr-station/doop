@@ -172,8 +172,11 @@ page: [INDEX.md](INDEX.md).
   `sync_storybook`, a job per canvas shown as the "Storybook Import" task. Library parts (`shared/libraryParts.ts`,
   `server/storybook/libraryParts.ts`): a component library's import says how its components mark their roots in
   apps (`rendered_as`, the CLI's `--rendered-class-prefix` / `--rendered-attribute`), and each component keeps
-  the marker classes or attribute and the root attributes its props show as in `code.rendered` (an earlier marker is
-  kept by a sync that is not told). An app's import writes every part of its screens that a published library
+  the marker classes or attribute and the root attributes its props show as in `code.rendered` (the convention is
+  kept on the source for a sync that is not told). With the convention, each story is captured from the element it
+  marks as that component (`ownPartSelector`) where the story draws one, a render lacking it said as that value's
+  error; a root `data-<prop>` holding the value shown is a CSS variant, not a markup change. A part marked alike by
+  two components goes to the one its marker names. An app's import writes every part of its screens that a published library
   component of its workspace declares as a `<doop-use>` of that component, taken up linked first
   (`import_component`), with the captured root (tag, attributes) and children as its overrides, so the screen
   renders the captured markup exactly and stays pixel-identical; its props come from the mapped attributes. A part

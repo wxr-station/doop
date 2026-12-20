@@ -248,6 +248,20 @@ describe('building a component from captures', () => {
     expect(built.css).toContain('.sb-root[data-variant="outline"] { border-width: 1px; }')
   })
 
+  it('takes a root attribute that follows a prop as a CSS variant, not a markup change', () => {
+    const marked = capture()
+    marked.base.html = marked.base.html.replace('<button ', '<button data-variant="default" aria-busy="false" ')
+    marked.variants[0]!.capture!.html = marked.variants[0]!.capture!.html.replace(
+      '<button ',
+      '<button data-variant="outline" aria-busy="true" ',
+    )
+    expect(buildKit([marked]).components[0]!.notes.join('\n')).toContain('changes the markup')
+    /* aria-busy is markup Doop does not stamp; data-variant holding the value is */
+    for (const render of [marked.base, marked.variants[0]!.capture!])
+      render.html = render.html.replace(/ aria-busy="(true|false)"/, '')
+    expect(buildKit([marked]).components[0]!.notes.join('\n')).not.toContain('changes the markup')
+  })
+
   it('carries token and local variables referenced only by a variant', () => {
     const input = capture()
     const variant = input.variants[0]!.capture!
