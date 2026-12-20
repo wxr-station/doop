@@ -30,10 +30,11 @@ page: [INDEX.md](INDEX.md).
   `customAgentsExternal.server.test.ts`.
 - Agent icons (`custom_agents.icon`, migration 0090; `server/agentIcons.ts`): a custom agent may wear a picture in
   place of the Doop mark. The form takes a chosen or pasted PNG or SVG of at most 64 KB (`MAX_AGENT_ICON_BYTES`),
-  uploads its bytes to `POST /api/agents/icon`, which types them by sniffing and stores an ordinary `/a/` asset,
-  and saves the asset's URL with the agent (`icon`; null in a patch takes it away). Create and patch accept only an
-  `/a/<id>.png|svg` URL (`agentIconUrl`) whose asset row is a PNG or SVG within the limit; a built-in agent refuses
-  one. `RoleMark` draws it in an `<img>` filling the round badge, over the agent's color, and the Doop mark when there
+  uploads its bytes to `POST /api/agents/icon` (30 an hour per person), which types them by sniffing and stores an
+  ordinary `/a/` asset with no canvas, and saves the asset's URL with the agent (`icon`; null in a patch takes it
+  away). Create and patch accept only an `/a/<id>.png|svg` URL (`agentIconUrl`) whose asset is such an upload, a PNG
+  or SVG within the limit, by someone on the scope's team (the person, or a workspace member); the agent's current
+  icon passes as it is, and a built-in agent refuses one. Uploads no agent ends up wearing are kept, like any asset. `RoleMark` draws it in an `<img>` filling the round badge, over the agent's color, and the Doop mark when there
   is none or the URL is any other shape: never inline markup, so an SVG runs no script, and `/a/` serves SVG under a
   CSP that loads nothing. The automations list, which spans canvases, keeps the neutral mark for custom agents.
   Tests: `customAgentIcons.server.test.ts`, `agentIconsMigration.fast.test.ts`, `roleMark.test.tsx`.

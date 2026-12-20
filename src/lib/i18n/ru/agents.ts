@@ -67,6 +67,7 @@ export const agents: Catalog['agents'] = {
   iconRemove: 'Убрать',
   iconUploading: 'Загрузка…',
   iconFailed: 'Не удалось загрузить значок',
+  iconType: 'Значок — это PNG или SVG: вставьте или выберите такой файл',
   iconTooLarge: 'Значок больше {kb} КБ: возьмите изображение поменьше',
   reviewer: 'Проверка',
   reviewerHint:

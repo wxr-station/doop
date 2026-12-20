@@ -12,6 +12,7 @@ import { MAX_AGENT_ICON_BYTES, type CustomAgent } from '../shared/customAgents.t
 
 let server: Server
 let owner: Client
+let other: Client
 
 /* a 1×1 transparent PNG */
 const PNG = Buffer.from(
@@ -47,6 +48,7 @@ async function storedIcon(bytes: Buffer): Promise<string> {
 beforeAll(async () => {
   server = await startServer()
   owner = await new Client(server).signUp('icons-owner@test.dev', 'Owner')
+  other = await new Client(server).signUp('icons-other@test.dev', 'Other')
 }, 70_000)
 
 afterAll(() => server?.stop())
@@ -73,6 +75,16 @@ describe('the icon upload', () => {
 
   it('is refused to someone signed out', async () => {
     expect((await uploadIcon(new Client(server), PNG)).status).toBe(401)
+  })
+
+  it('takes a few dozen uploads an hour from one person', async () => {
+    const busy = await new Client(server).signUp('icons-busy@test.dev', 'Busy')
+    const statuses: number[] = []
+    for (let i = 0; i < 31; i++) statuses.push((await uploadIcon(busy, PNG)).status)
+    expect(statuses.slice(0, 30).every((s) => s === 200)).toBe(true)
+    const refused = await uploadIcon(busy, PNG)
+    expect(refused.status).toBe(429)
+    expect(Number(refused.headers.get('retry-after'))).toBeGreaterThan(0)
   })
 })
 
@@ -127,6 +139,39 @@ describe('an agent with an icon', () => {
     const { image } = await photo.json()
     const renamed = image.replace(/\.jpg$/, '.png')
     expect((await owner.patch('/api/agents/icontester', { icon: renamed })).status).toBe(400)
+  })
+
+  it('refuses an icon someone off the team uploaded, or an image on a canvas', async () => {
+    const theirs = await uploadIcon(other, PNG)
+    const { icon } = await theirs.json()
+    expect((await owner.patch('/api/agents/icontester', { icon })).status).toBe(400)
+
+    const canvas = await (await owner.post('/api/canvases', { name: 'Pictures' })).json()
+    const pasted = await owner.req(`/api/canvases/${canvas.id}/assets`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: new Uint8Array(PNG),
+    })
+    expect(pasted.status).toBe(200)
+    const onCanvas = new URL((await pasted.json()).url).pathname
+    expect((await owner.patch('/api/agents/icontester', { icon: onCanvas })).status).toBe(400)
+  })
+
+  it('takes a workspace member’s icon on the workspace’s agent, and keeps it once they leave', async () => {
+    const workspace = (await (await owner.post('/api/workspaces', { name: 'Icon Co' })).json()).id
+    expect((await owner.post(`/api/workspaces/${workspace}/members`, { email: 'icons-other@test.dev' })).status).toBe(
+      200,
+    )
+    const { icon } = await (await uploadIcon(other, SVG)).json()
+    const created = await owner.post(`/api/agents?workspace=${workspace}`, { ...AGENT, icon })
+    expect(created.status).toBe(200)
+    expect(((await created.json()) as CustomAgent).icon).toBe(icon)
+
+    const { id: otherId } = await (await other.get('/api/me')).json()
+    expect((await owner.delete(`/api/workspaces/${workspace}/members/${otherId}`)).status).toBe(200)
+    const kept = await owner.patch(`/api/agents/icontester?workspace=${workspace}`, { icon, blurb: 'Still checks' })
+    expect(kept.status).toBe(200)
+    expect(((await kept.json()) as CustomAgent).icon).toBe(icon)
   })
 
   it('is never set on a built-in agent', async () => {

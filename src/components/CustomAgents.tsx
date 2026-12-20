@@ -413,10 +413,13 @@ function AgentForm({
         /* an image pasted anywhere in a custom agent's form becomes its icon */
         onPaste={(e) => {
           if (editing.kind === 'builtin') return
-          const image = [...e.clipboardData.files].find((file) => AGENT_ICON_ACCEPT.split(',').includes(file.type))
-          if (!image) return
+          const images = [...e.clipboardData.files].filter((file) => file.type.startsWith('image/'))
+          if (!images.length) return
           e.preventDefault()
-          void uploadIcon(image)
+          const icon = images.find((file) => AGENT_ICON_ACCEPT.split(',').includes(file.type))
+          /* a photo or another type is not dropped without a word */
+          if (icon) void uploadIcon(icon)
+          else setError(t('agents.iconType'))
         }}
       >
         <div className="grid gap-3.5 sm:grid-cols-2">

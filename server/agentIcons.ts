@@ -36,12 +36,15 @@ export async function storeAgentIcon(userId: string, buf: Buffer): Promise<strin
   return `/a/${asset.id}.${asset.ext}`
 }
 
-/** Whether an icon URL names a stored PNG or SVG within the size limit; the
- *  shape alone would let an agent point at any other upload. */
-export async function isAgentIcon(icon: string): Promise<boolean> {
+/** Whether an icon URL names a PNG or SVG within the size limit that a person
+ *  uploaded outside any canvas (as `storeAgentIcon` does) and that
+ *  `uploadedByTeam` says belongs to the agent's team: the shape alone would let
+ *  an agent wear any other upload, a canvas's images included. */
+export async function isAgentIcon(icon: string, uploadedByTeam: (ownerId: string) => boolean): Promise<boolean> {
   if (agentIconUrl(icon) !== icon) return false
   const [, file = ''] = icon.split('/a/')
   const [id = '', ext = ''] = file.split('.')
   const [row] = await db.select().from(t.assets).where(eq(t.assets.id, id))
-  return !!row && row.ext === ext && iconExt(row.mime) === ext && row.size <= MAX_AGENT_ICON_BYTES
+  if (!row || row.canvasId || !row.ownerId || !uploadedByTeam(row.ownerId)) return false
+  return row.ext === ext && iconExt(row.mime) === ext && row.size <= MAX_AGENT_ICON_BYTES
 }

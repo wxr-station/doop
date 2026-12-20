@@ -64,6 +64,7 @@ export const agents = {
   iconRemove: 'Remove',
   iconUploading: 'Uploading…',
   iconFailed: 'The icon could not be uploaded',
+  iconType: 'Icons are PNG or SVG: paste or choose one of those',
   iconTooLarge: 'The icon is over {kb} KB: use a smaller image',
   reviewer: 'Review pass',
   reviewerHint:

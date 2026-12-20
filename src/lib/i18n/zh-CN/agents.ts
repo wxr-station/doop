@@ -57,6 +57,7 @@ export const agents: Catalog['agents'] = {
   iconRemove: '移除',
   iconUploading: '正在上传…',
   iconFailed: '图标上传失败',
+  iconType: '图标须为 PNG 或 SVG：请粘贴或选择此类文件',
   iconTooLarge: '图标超过 {kb} KB：请使用更小的图片',
   reviewer: '审阅模式',
   reviewerHint: '用于评审现有作品；当画框已达标准时，可不作修改直接结束。若该 Agent 负责产出新内容，请保持关闭。',

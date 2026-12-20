@@ -152,7 +152,9 @@ function briefOf(raw: unknown, optional = false): Parsed<string> {
   return { ok: true, value: brief }
 }
 
-const ICON_ERROR = 'upload the icon again: it must be a PNG or SVG stored here'
+/** Why an icon is refused: not shaped like a stored icon, or (the server's
+ *  check) not one this team uploaded. */
+export const ICON_ERROR = 'upload the icon again: it must be a PNG or SVG stored here'
 
 /** `nullable`: a patch's null takes the icon away. */
 function iconOf(raw: unknown, nullable: boolean): Parsed<string | null> {

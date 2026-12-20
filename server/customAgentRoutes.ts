@@ -1,6 +1,7 @@
 import { reportError } from './errorReports.ts'
 import express, { Router, type Request, type Response } from 'express'
 import {
+  ICON_ERROR,
   MAX_AGENT_ICON_BYTES,
   parseBuiltInAgentPatch,
   parseCustomAgentInput,
@@ -24,6 +25,11 @@ import { isWorkspaceMember } from './workspaces.ts'
 import { broadcastCustomAgents } from './actions.ts'
 import { captureFeature } from './featureEvents.ts'
 import { AgentIconError, isAgentIcon, storeAgentIcon } from './agentIcons.ts'
+import { rateLimiter } from './rateLimit.ts'
+
+/* every upload is a stored asset, kept whether or not an agent ends up
+   wearing it, so each person gets a handful an hour */
+const iconUploads = rateLimiter({ limit: 30, windowMs: 60 * 60_000 })
 
 /** /api/agents: the custom agents Settings and Workspace manage, and under
  *  /api/agents/builtin the same team's changes to the built-in agents. `?workspace=`
@@ -57,10 +63,23 @@ function failed(res: Response, e: unknown, what: string) {
   }
 }
 
-/** An icon the body names must be one stored by the route below. */
-async function iconRefused(icon: string | null | undefined, res: Response): Promise<boolean> {
-  if (!icon || (await isAgentIcon(icon))) return false
-  res.status(400).json({ error: 'upload the icon again: it must be a PNG or SVG stored here' })
+/** An icon the body names must be one stored by the route below, by someone
+ *  on the scope's team: the person themself, or a member of the workspace.
+ *  `current` (the agent's icon already) passes as it is, so an agent whose
+ *  icon came from someone who has since left can still be edited. */
+async function iconRefused(
+  icon: string | null | undefined,
+  scope: AgentScope,
+  req: Request,
+  res: Response,
+  current?: string,
+): Promise<boolean> {
+  if (!icon || icon === current) return false
+  const userId = req.user!.id
+  const uploadedByTeam = (ownerId: string) =>
+    'workspaceId' in scope ? isWorkspaceMember(scope.workspaceId, ownerId) : ownerId === userId
+  if (await isAgentIcon(icon, uploadedByTeam)) return false
+  res.status(400).json({ error: ICON_ERROR })
   return true
 }
 
@@ -70,6 +89,11 @@ customAgentsRouter.post(
   '/icon',
   express.raw({ type: () => true, limit: MAX_AGENT_ICON_BYTES + 1024 }),
   async (req, res) => {
+    const userId = req.user!.id
+    if (!iconUploads.take(userId)) {
+      res.set('Retry-After', String(Math.ceil(iconUploads.retryAfter(userId) / 1000)))
+      return res.status(429).json({ error: 'too many icon uploads — try again later' })
+    }
     try {
       const icon = await storeAgentIcon(req.user!.id, Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0))
       res.json({ icon })
@@ -93,7 +117,7 @@ customAgentsRouter.post('/', async (req, res) => {
   if (!scope) return
   const input = parseCustomAgentInput(req.body)
   if (!input.ok) return res.status(400).json({ error: input.error })
-  if (await iconRefused(input.value.icon, res)) return
+  if (await iconRefused(input.value.icon, scope, req, res)) return
   const userId = req.user!.id
   try {
     const agent = await createCustomAgent(scope, userId, input.value, () => canUseAgentScope(scope, userId))
@@ -114,8 +138,9 @@ customAgentsRouter.patch('/:handle', async (req, res) => {
   if (!scope) return
   const patch = parseCustomAgentPatch(req.body)
   if (!patch.ok) return res.status(400).json({ error: patch.error })
-  if (await iconRefused(patch.value.icon, res)) return
   const userId = req.user!.id
+  const current = listCustomAgents(scope, userId).find((agent) => agent.id === req.params.handle)?.icon
+  if (await iconRefused(patch.value.icon, scope, req, res, current)) return
   try {
     const agent = await updateCustomAgent(scope, userId, req.params.handle, patch.value, () =>
       canUseAgentScope(scope, userId),

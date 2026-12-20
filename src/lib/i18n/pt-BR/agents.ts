@@ -65,6 +65,7 @@ export const agents: Catalog['agents'] = {
   iconRemove: 'Remover',
   iconUploading: 'Enviando…',
   iconFailed: 'Não foi possível enviar o ícone',
+  iconType: 'Ícones são PNG ou SVG: cole ou escolha um desses',
   iconTooLarge: 'O ícone passa de {kb} KB: use uma imagem menor',
   reviewer: 'Revisão',
   reviewerHint:
