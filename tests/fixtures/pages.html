@@ -79,9 +79,11 @@
         inspectorOpen: useStore.getState().inspectorOpen,
         notice: useStore.getState().notice?.text,
       })
-      /* mounted as main.tsx mounts it: the toolbar's tooltips need the provider */
+      /* mounted as main.tsx mounts it: the toolbar's tooltips need the provider. `?route=` is the
+         canvas the address opens, as CanvasPage passes it */
+      const routeCanvasId = new URLSearchParams(location.search).get('route') ?? undefined
       createRoot(document.getElementById('root')).render(
-        React.createElement(TooltipProvider, null, React.createElement(Stage, { onAddFrame: () => {} })),
+        React.createElement(TooltipProvider, null, React.createElement(Stage, { onAddFrame: () => {}, routeCanvasId })),
       )
     </script>
   </body>

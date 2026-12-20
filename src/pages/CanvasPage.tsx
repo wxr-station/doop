@@ -850,6 +850,7 @@ export function CanvasPage({
           docked={docked}
           panelShortcuts={!isMobile && !layersOpen && <LayersRailToggle docked={docked} />}
           hideTools={mobileGuest && !!loadedCanvasId && guestSheetExpanded}
+          routeCanvasId={canvasId}
         />
         <div
           className={cn(

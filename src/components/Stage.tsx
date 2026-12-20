@@ -224,8 +224,13 @@ export function Stage({
   docked = false,
   panelShortcuts,
   hideTools = false,
+  routeCanvasId,
 }: {
   onAddFrame: () => void
+  /** the canvas the address opens: until the store holds it, the one before it is still there
+   *  (it leaves a navigation late), and a link (`?component=`, `?frame=`) is not read against it.
+   *  A stage shown alone (a test) leaves it out and reads the store's */
+  routeCanvasId?: string
   /** px the top bar, floating panels and islands cover at each of the
    *  stage's edges — fits centre in what is left, and there is no room
    *  under them for a comment composer */
@@ -731,7 +736,7 @@ export function Stage({
      first-visit view. Lay it out before the new page paints, and not before
      the page's frames have arrived from the room. */
   useLayoutEffect(() => {
-    if (!canvasId || !activePageId || pageLoading) return
+    if (!canvasId || (routeCanvasId !== undefined && canvasId !== routeCanvasId) || !activePageId || pageLoading) return
     if (deepLinkHandled.current && cameraPage.current === activePageId) return
     const state = useStore.getState()
     if (state.following) {
@@ -781,7 +786,18 @@ export function Stage({
     const saved = pageCameras.get(activePageId, stageSizeRef.current)
     if (saved) setViewport(saved)
     else fitFrames(currentPageCanvas()?.frames ?? [], true)
-  }, [canvasId, activePageId, pageLoading, fitFrames, focusFrame, focusPoint, linkSearch, setViewport, pageCameras])
+  }, [
+    canvasId,
+    routeCanvasId,
+    activePageId,
+    pageLoading,
+    fitFrames,
+    focusFrame,
+    focusPoint,
+    linkSearch,
+    setViewport,
+    pageCameras,
+  ])
 
   /* wheel: pan / pinch-zoom — needs a non-passive listener. Trackpads fire
      wheel events faster than the display refreshes, so deltas accumulate and

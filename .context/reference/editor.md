@@ -24,8 +24,9 @@ page: [INDEX.md](INDEX.md).
   internal selection language.
 - Component links, `/c/<canvasId>?component=<componentId>` (`src/lib/componentLink.ts`), open the component's
   main: Stage switches to its page, focuses its frame and picks its element. "Go to main component" on a component
-  linked from a workspace library opens one on the library canvas; comment webhooks name one. Test: the component
-  link case in `tests/pageCanvas.browser.test.ts`.
+  linked from a workspace library opens one on the library canvas; comment webhooks name one. The link is read
+  against the canvas the address opens (`routeCanvasId`), not the one a navigation leaves in the store for a moment.
+  Test: the component link cases in `tests/pageCanvas.browser.test.ts`.
 - Element links use `/c/<canvasId>?frame=<frameId>&element=<data-doop-id>` (no selector form,
   and no backwards compatibility for the old one). `src/lib/elementLink.ts` owns copying from the
   element menu and Layers menu, stamping first when the element has no id; `Stage.tsx`

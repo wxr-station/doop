@@ -142,7 +142,10 @@ not flat markup, so "Go to main component" opens the library and a comment on on
   root override, marked `captured`, keeps it as the app wrote it. The instance draws exactly the
   captured element, so the screen looks as it did, while it is an instance of the library component.
   The library component's own CSS comes along with it, scoped to the instance: it is the same CSS while
-  the app runs the published version of the library.
+  the app runs the published version of the library. The screen's rules for what it drew inside the
+  instance (an app utility class on the part's root, a class on one of the part's sub-elements) stay in
+  the screen's CSS: to `shared/componentCss.ts` an instance drawn as captured is the screen's own
+  markup, not a nested component that only its own component styles.
 - **A capture, not a live instance.** Its look is its overrides, so changing a prop in Doop or a newer
   publication of the library does not restyle it; resetting its overrides gives the library's own
   rendering, and the app's next push brings what the app draws then. The import's notes say so.
