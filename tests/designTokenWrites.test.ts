@@ -202,7 +202,7 @@ describe('design tokens on frame writes', () => {
     )
     /* what a mid-stream screenshot renders: the stored document, and what viewers are sent */
     const first = store.getFrame(frame.id)!.html
-    expect(first).toContain(`<head><style ${DOOP_ATTR.tokens}>:root{--color-ink:#111}</style>`)
+    expect(first).toContain(`<head><style ${DOOP_ATTR.tokens}>@layer doop-tokens{:root{--color-ink:#111}}</style>`)
     expect(sent.at(-1)?.html).toContain(DOOP_ATTR.tokens)
     actions.appendFrameHtml(frame.id, '<section style="padding:var(--spacing-4)">Hero</section>', agent)
     const second = store.getFrame(frame.id)!.html
@@ -220,7 +220,7 @@ describe('design tokens on frame writes', () => {
     expect(store.getFrame(frame.id)!.html).toBe('<!doctype html><ht')
     actions.appendFrameHtml(frame.id, 'ml><head></head><body style="color:var(--color-ink)">', agent)
     expect(store.getFrame(frame.id)!.html).toContain(
-      `<!doctype html><html><head><style ${DOOP_ATTR.tokens}>:root{--color-ink:#111}</style></head>`,
+      `<!doctype html><html><head><style ${DOOP_ATTR.tokens}>@layer doop-tokens{:root{--color-ink:#111}}</style></head>`,
     )
   })
 
@@ -232,7 +232,9 @@ describe('design tokens on frame writes', () => {
       start: true,
     })
     const first = store.getFrame(frame.id)!.html
-    expect(first.startsWith(`<style ${DOOP_ATTR.tokens}>:root{--color-ink:#111}</style><style>h1`)).toBe(true)
+    expect(
+      first.startsWith(`<style ${DOOP_ATTR.tokens}>@layer doop-tokens{:root{--color-ink:#111}}</style><style>h1`),
+    ).toBe(true)
     expect(sent.at(-1)?.html).toContain(DOOP_ATTR.tokens)
     actions.appendFrameHtml(frame.id, '<p style="padding:var(--spacing-4)">Body</p>', agent)
     const second = store.getFrame(frame.id)!.html
