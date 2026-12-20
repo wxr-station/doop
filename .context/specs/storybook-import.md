@@ -113,7 +113,9 @@ not flat markup, so "Go to main component" opens the library and a comment on on
   With it, a story that draws more than its component (a wrapper, a trigger beside a dialog) is
   captured from the element the convention marks as that component (`.ui-stat-tile`,
   `[data-component="stat-tile" i]`) where it draws one, else from the story's root as before; and a
-  root `data-<prop>` or `aria-*` that follows a prop is a CSS variant, not a markup change.
+  root `data-<prop>` holding the value the render shows is a CSS variant, not a markup change (any other
+  attribute differing still is). A render at which the marked part is gone (a dialog closed) is that value's
+  error, and the rest stand. Captures sent without the convention an earlier import kept are noted.
   Each component then keeps, in `code.rendered`, what its root is recognised by (the classes with that
   prefix every render of it wears, modifiers with `--` or `__` left out, or the attribute and its value;
   an attribute alone never marks; the prefix is kept, so what follows it says which component a class

@@ -431,6 +431,15 @@ export async function runStorybookImport(input: StorybookImportInput): Promise<S
   let captures: ComponentCapture[]
   if (input.captures) {
     captures = input.captures.filter((capture) => wantedTitles.has(capture.title))
+    /* captured elsewhere (the CLI) without the convention an earlier import kept: its root may be
+       the story's wrapper where a capture told it takes the marked part */
+    for (const capture of captures) {
+      const convention = conventionOf(capture.title)
+      if (!input.rendered && convention && !capture.preferred && ownPartSelector(capture.name, convention))
+        capture.warnings.push(
+          'captured without the library’s convention (the CLI’s --rendered-class-prefix or --rendered-attribute): a story drawing more than the component is taken whole',
+        )
+    }
   } else {
     const { components } = await readStorybook(url)
     const byTitle = new Map(components.map((component) => [component.title, component]))

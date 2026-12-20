@@ -76,8 +76,9 @@ export function ownPartSelector(name: string, convention: RenderedConvention): s
   const selectors: string[] = []
   const cls = `${convention.classPrefix ?? ''}${own}`
   if (convention.classPrefix && IDENT.test(cls)) selectors.push(`.${cls}`)
-  if (convention.attribute && /^[A-Za-z_][\w:.-]*$/.test(convention.attribute) && !convention.attribute.includes(':')) {
-    for (const value of new Set([own, name.replace(/\s+/g, '')]))
+  if (convention.attribute && IDENT.test(convention.attribute)) {
+    /* `i`: `button` is `Button` too, so only a spelling without the dashes adds one */
+    for (const value of new Set([own, squash(name)]))
       if (/^[\w-]+$/.test(value)) selectors.push(`[${convention.attribute}="${value}" i]`)
   }
   return selectors.length ? selectors.join(', ') : undefined

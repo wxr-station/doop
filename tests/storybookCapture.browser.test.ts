@@ -118,6 +118,11 @@ describe.skipIf(!findBrowserPath())('capturing a Storybook story', () => {
     expect(marked.variants.find((v) => v.prop === 'variant')?.capture?.html).toBe(
       '<span class="label">Save changes</span>',
     )
+    expect(marked.preferred).toBe('.label')
+    /* gone at one value: that render is said, the rest stand */
+    const tall = await acquireComponent(tab(), base, component, { prefer: '.h-9 .label' })
+    expect(tall.variants.find((v) => v.value === 'sm')?.error).toContain('nothing in the story matches')
+    expect(tall.variants.find((v) => v.value === 'ghost')?.capture).toBeTruthy()
     const unmarked = await acquireComponent(tab(), base, component, { prefer: '.no-such-part' })
     expect(unmarked.base.html).toMatch(/^<button class="btn btn-solid/)
   })

@@ -65,11 +65,10 @@ describe('the part of a library story that is the component', () => {
   it('names it by the convention’s class or attribute', () => {
     expect(ownPartSelector('ArmedButton', { classPrefix: 'ui-' })).toBe('.ui-armed-button')
     expect(ownPartSelector('Stat Tile', { attribute: 'data-component' })).toBe(
-      '[data-component="stat-tile" i], [data-component="StatTile" i]',
+      '[data-component="stat-tile" i], [data-component="stattile" i]',
     )
-    expect(ownPartSelector('Button', { attribute: 'data-component' })).toBe(
-      '[data-component="button" i], [data-component="Button" i]',
-    )
+    expect(ownPartSelector('Button', { attribute: 'data-component' })).toBe('[data-component="button" i]')
+    expect(ownPartSelector('Button', { attribute: 'data.component' })).toBeUndefined()
     expect(ownPartSelector('Button', { classPrefix: 'ui.' })).toBeUndefined()
   })
 })
