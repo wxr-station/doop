@@ -127,6 +127,39 @@ describe.skipIf(!findBrowserPath())('capturing a Storybook story', () => {
     expect(unmarked.base.html).toMatch(/^<button class="btn btn-solid/)
   })
 
+  it('carries a blob: URL that several rules and a theme variable name as one data: URL', async () => {
+    await tab().open(new URL('iframe.html?id=ui-button--default', fixtureUrl('')).href)
+    await page.evaluate(() => {
+      const tile = URL.createObjectURL(
+        new Blob(['<svg xmlns="http://www.w3.org/2000/svg"/>'], { type: 'image/svg+xml' }),
+      )
+      const style = document.createElement('style')
+      style.textContent = `:root { --tile: url("${tile}") } .btn { background-image: url("${tile}") } .label { mask-image: url("${tile}") }`
+      document.head.append(style)
+    })
+    const capture = await acquireComponent({ ...tab(), open: async () => {} }, new URL(fixtureUrl('')), component)
+    const css = capture.base.rules.join('\n')
+    expect(css).not.toContain('blob:')
+    expect(css.match(/data:image\/svg\+xml/g)?.length).toBeGreaterThanOrEqual(2)
+    if (capture.base.vars['--tile']) expect(capture.base.vars['--tile']).toContain('data:')
+    expect(JSON.stringify(capture.darkVars ?? {})).not.toContain('blob:')
+  })
+
+  it('takes the first marked part that paints, past one laid invisibly before it', async () => {
+    await tab().open(new URL('iframe.html?id=ui-button--default', fixtureUrl('')).href)
+    await page.evaluate(() => {
+      const hidden = document.createElement('span')
+      hidden.className = 'label'
+      hidden.style.cssText = 'position: absolute; inset: 0; opacity: 0'
+      hidden.textContent = 'native'
+      document.querySelector('#storybook-root')!.prepend(hidden)
+    })
+    const capture = await acquireComponent({ ...tab(), open: async () => {} }, new URL(fixtureUrl('')), component, {
+      prefer: '.label',
+    })
+    expect(capture.base.html).toBe('<span class="label">Save changes</span>')
+  })
+
   it('captures the selected label at its desktop size on a touch-only renderer', async () => {
     await page.setViewport({ width: 1280, height: 900, hasTouch: true })
     const base = new URL(fixtureUrl(''))

@@ -2,13 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { parseFragment, serializeOuter, type DefaultTreeAdapterTypes as Tree } from 'parse5'
 import { contextOfDefs, expandUses } from '../shared/componentEngine.ts'
 import type { ComponentDef } from '../shared/components.ts'
-import {
-  markerNamesIt,
-  ownPartSelector,
-  renderedMarkerOf,
-  useLibraryParts,
-  type LibraryPart,
-} from '../shared/libraryParts.ts'
+import { renderedMarkerOf, useLibraryParts, type LibraryPart } from '../shared/libraryParts.ts'
+import { markerNamesIt, ownPartSelector } from '../shared/renderedConvention.ts'
 import type { ComponentCapture } from '../shared/storybookAcquire.ts'
 import type { StoryCapture } from '../shared/storybookCapture.ts'
 

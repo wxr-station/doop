@@ -19,7 +19,7 @@ import { createRequire } from 'node:module'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { acquireComponent, type ComponentCapture, type StoryTab } from '../shared/storybookAcquire.ts'
-import { ownPartSelector } from '../shared/libraryParts.ts'
+import { ownPartSelector } from '../shared/renderedConvention.ts'
 import { CAPTURE_ROOT_ATTR, storybookPage, type StoryCommand } from '../shared/storybookCapture.ts'
 import { groupComponents, parseStoryIndex, storybookBase, type StorybookComponent } from '../shared/storybookIndex.ts'
 

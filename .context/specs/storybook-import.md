@@ -112,7 +112,8 @@ not flat markup, so "Go to main component" opens the library and a comment on on
   The convention is kept on the source per component, so a run not told it (Sync now) reads the same.
   With it, a story that draws more than its component (a wrapper, a trigger beside a dialog) is
   captured from the element the convention marks as that component (`.ui-stat-tile`,
-  `[data-component="stat-tile" i]`) where it draws one, else from the story's root as before; and a
+  `[data-component="stat-tile" i]`) where it draws one that paints (the first such; a native control laid
+  invisibly over the styled one, or a 1px element, is passed over), else from the story's root as before; and a
   root `data-<prop>` holding the value the render shows is a CSS variant, not a markup change (any other
   attribute differing still is). A render at which the marked part is gone (a dialog closed) is that value's
   error, and the rest stand. Captures sent without the convention an earlier import kept are noted.

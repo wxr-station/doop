@@ -6,7 +6,8 @@ import type { DesignTokenInput } from './designTokens.ts'
 import type { ComponentCapture, CapturedProp } from './storybookAcquire.ts'
 import type { StoryCapture } from './storybookCapture.ts'
 import { DOOP_ATTR } from './doopAttrs.ts'
-import { markerNamesIt, renderedMarkerOf, type RenderedConvention } from './libraryParts.ts'
+import { renderedMarkerOf } from './libraryParts.ts'
+import { markerNamesIt, type RenderedConvention } from './renderedConvention.ts'
 
 /**
  * Captures of a Storybook component made into what Doop's component and token tools take.

@@ -98,6 +98,46 @@ export async function storybookPage({
     const box = el.getBoundingClientRect()
     return box.width > 0 && box.height > 0
   }
+  /* drawn where a person sees it: not a 1px screen-reader element, nor one made transparent or
+     hidden (a native <select> laid invisibly over the styled one, a closed dialog) */
+  const paints = (el: Element) => {
+    const box = el.getBoundingClientRect()
+    if (box.width <= 1 || box.height <= 1 || getComputedStyle(el).visibility === 'hidden') return false
+    for (let at: Element | null = el; at; at = at.parentElement) if (getComputedStyle(at).opacity === '0') return false
+    return true
+  }
+  /* each blob: URL read once a call, every text naming it waiting on the same read, and no more
+     than 6 MB carried in all (as for files) */
+  const blobReads = new Map<string, Promise<string | null>>()
+  let blobBudget = 6_000_000
+  const readBlob = async (url: string): Promise<string | null> => {
+    try {
+      const blob = await (await fetch(url)).blob()
+      if (blob.size > 400_000 || blob.size > blobBudget) return null
+      blobBudget -= blob.size
+      return await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(String(reader.result))
+        reader.onerror = () => reject(reader.error)
+        reader.readAsDataURL(blob)
+      })
+    } catch {
+      /* revoked already: it stays as it was */
+      return null
+    }
+  }
+  const unblob = async (textItem: string): Promise<string> => {
+    if (!textItem.includes('blob:')) return textItem
+    let next = textItem
+    for (const match of textItem.matchAll(/blob:[^"')\s&]+/g)) {
+      const url = match[0]
+      if (!blobReads.has(url)) blobReads.set(url, readBlob(url))
+      const data = await blobReads.get(url)
+      if (data) next = next.split(url).join(data)
+    }
+    return next
+  }
+  const unblobAll = (texts: string[]) => Promise.all(texts.map(unblob))
   const settle = async () => {
     await document.fonts.ready
     await frames()
@@ -318,8 +358,11 @@ export async function storybookPage({
       : []
     let root: Element | null = kids.length === 1 ? unwrap(kids[0]!) : kids.length ? holder : null
     if (select) {
-      root = holder?.querySelector(select) ?? document.querySelector(select)
-      if (!root) throw new Error(`nothing in the story matches ${select}`)
+      /* the first match that paints, in the story's root before the page (a portal): a match
+         nobody sees would capture as a blank component */
+      const matches = [...(holder?.querySelectorAll(select) ?? []), ...document.querySelectorAll(select)]
+      root = matches.find(paints) ?? null
+      if (!root) throw new Error(`nothing in the story matches ${select} and paints`)
     }
     if (!root) {
       /* nothing in the story's root: a dialog or popover drew in a portal */
@@ -568,39 +611,11 @@ export async function storybookPage({
       }
     }
 
-    /* -- blob: URLs (a generated pattern tile, a chart export) exist only in this page: whether or
-       not files are carried along, read each back and carry it, or it draws nothing elsewhere -- */
-    const blobData = new Map<string, string | null>()
-    const unblob = async (textItem: string): Promise<string> => {
-      if (!textItem.includes('blob:')) return textItem
-      let next = textItem
-      for (const match of textItem.matchAll(/blob:[^"')\s&]+/g)) {
-        const url = match[0]
-        if (!blobData.has(url)) {
-          blobData.set(url, null)
-          try {
-            const blob = await (await fetch(url)).blob()
-            if (blob.size <= 400_000)
-              blobData.set(
-                url,
-                await new Promise<string>((resolve, reject) => {
-                  const reader = new FileReader()
-                  reader.onload = () => resolve(String(reader.result))
-                  reader.onerror = () => reject(reader.error)
-                  reader.readAsDataURL(blob)
-                }),
-              )
-          } catch {
-            /* revoked already: it stays as it was */
-          }
-        }
-        const data = blobData.get(url)
-        if (data) next = next.split(url).join(data)
-      }
-      return next
-    }
+    /* blob: URLs (a generated pattern tile, a chart export) exist only in this page: whether or
+       not files are carried along, read each back and carry it, or it draws nothing elsewhere */
     html = await unblob(html)
-    rules = await Promise.all(rules.map(unblob))
+    rules = await unblobAll(rules)
+    faceTexts = await unblobAll(faceTexts)
     for (const name of Object.keys(vars)) vars[name] = await unblob(vars[name]!)
 
     const box = root.getBoundingClientRect()
@@ -634,10 +649,9 @@ export async function storybookPage({
     if (command.kind === 'vars') {
       const at = document.querySelector(`[${rootAttr}]`) ?? storyRoot() ?? document.documentElement
       const style = getComputedStyle(at)
-      return {
-        kind: 'vars',
-        vars: Object.fromEntries(command.names.map((name) => [name, style.getPropertyValue(name).trim()])),
-      }
+      /* read back as the capture reads them, so a blob: value compares equal to its light one */
+      const values = await unblobAll(command.names.map((name) => style.getPropertyValue(name).trim()))
+      return { kind: 'vars', vars: Object.fromEntries(command.names.map((name, i) => [name, values[i]!])) }
     }
     return { kind: 'capture', capture: await capture(command.inline, command.select) }
   } catch (error) {

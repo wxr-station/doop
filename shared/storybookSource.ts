@@ -2,7 +2,7 @@
  * A Storybook a canvas imports from, as the server keeps it and the import section shows it.
  * Spec: .context/specs/storybook-import.md, "Sync".
  */
-import type { RenderedConvention } from './libraryParts.ts'
+import type { RenderedConvention } from './renderedConvention.ts'
 
 /** A component picked from the Storybook, and what it became on the canvas. */
 export interface StorybookSourceComponent {
