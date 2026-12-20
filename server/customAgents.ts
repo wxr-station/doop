@@ -5,6 +5,7 @@ import * as t from './db/schema.ts'
 import { AGENT_ROLES, DEFAULT_ROLE_ID, type AgentRole, type Roster } from '../shared/agents.ts'
 import {
   MAX_CUSTOM_AGENTS,
+  agentIconUrl,
   briefProblem,
   type AgentScope,
   type BuiltInAgent,
@@ -94,6 +95,7 @@ function toAgent(row: AgentRow): CustomAgent {
     brief: row.brief,
     ...(row.reviewer ? { reviewer: true } : {}),
     ...(row.external ? { external: true } : {}),
+    ...(agentIconUrl(row.icon) ? { icon: agentIconUrl(row.icon) } : {}),
     custom: true,
     createdAt: row.createdAt,
   }
@@ -223,6 +225,7 @@ export async function createCustomAgent(
       brief: input.brief,
       reviewer: input.reviewer,
       external: input.external,
+      icon: input.icon ?? null,
       createdBy: userId,
       createdAt: now,
       updatedAt: now,
@@ -260,6 +263,7 @@ export async function updateCustomAgent(
         brief: next.brief,
         reviewer: next.reviewer,
         external: next.external,
+        icon: next.icon,
         updatedAt: next.updatedAt,
       })
       .where(eq(t.customAgents.id, row.id))

@@ -4,7 +4,9 @@ import { useT } from '../lib/i18n'
 import { posthog } from '../lib/posthog'
 import { DEFAULT_ROLE_ID } from '../../shared/agents'
 import {
+  AGENT_ICON_ACCEPT,
   CUSTOM_AGENT_COLORS,
+  MAX_AGENT_ICON_BYTES,
   MAX_AGENT_BLURB,
   MAX_AGENT_BRIEF,
   MAX_AGENT_NAME,
@@ -337,6 +339,10 @@ function AgentForm({
   })
   const [reviewer, setReviewer] = useState(agent?.reviewer ?? false)
   const [external, setExternal] = useState(agent?.external ?? false)
+  /* the picture the agent wears instead of the Doop mark; custom agents only */
+  const [icon, setIcon] = useState<string | undefined>(agent?.icon)
+  const [uploadingIcon, setUploadingIcon] = useState(false)
+  const iconInput = useRef<HTMLInputElement>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const shownHandle = handleTouched ? handle : handleFor(name)
@@ -352,12 +358,30 @@ function AgentForm({
     }
   }
 
+  /** Upload a chosen or pasted image; the agent takes it when the form is saved. */
+  async function uploadIcon(file: Blob) {
+    setError('')
+    if (file.size > MAX_AGENT_ICON_BYTES) return setError(t('agents.iconTooLarge', { kb: MAX_AGENT_ICON_BYTES / 1024 }))
+    setUploadingIcon(true)
+    try {
+      setIcon((await api.uploadAgentIcon(file)).icon)
+    } catch (e) {
+      setError(errorMessage(e, t('agents.iconFailed')))
+    } finally {
+      setUploadingIcon(false)
+    }
+  }
+
   function save() {
     const fields = { color, blurb, brief, reviewer }
     return run(async () => {
       if (editing.kind === 'builtin') return api.updateBuiltInAgent(editing.agent.id, fields, workspaceId)
-      if (editing.kind === 'custom') return api.updateCustomAgent(editing.agent.id, fields, workspaceId)
-      const created = await api.createCustomAgent({ name, handle: shownHandle, ...fields, external }, workspaceId)
+      if (editing.kind === 'custom')
+        return api.updateCustomAgent(editing.agent.id, { ...fields, icon: icon ?? null }, workspaceId)
+      const created = await api.createCustomAgent(
+        { name, handle: shownHandle, ...fields, external, ...(icon ? { icon } : {}) },
+        workspaceId,
+      )
       posthog.capture('custom_agent_created_ui', { workspace: !!workspaceId, reviewer, external })
       return created
     })
@@ -385,6 +409,14 @@ function AgentForm({
         onSubmit={(e) => {
           e.preventDefault()
           void save()
+        }}
+        /* an image pasted anywhere in a custom agent's form becomes its icon */
+        onPaste={(e) => {
+          if (editing.kind === 'builtin') return
+          const image = [...e.clipboardData.files].find((file) => AGENT_ICON_ACCEPT.split(',').includes(file.type))
+          if (!image) return
+          e.preventDefault()
+          void uploadIcon(image)
         }}
       >
         <div className="grid gap-3.5 sm:grid-cols-2">
@@ -480,6 +512,43 @@ function AgentForm({
             ))}
           </div>
         </Field>
+        {editing.kind !== 'builtin' && (
+          <Field
+            label={t('agents.icon')}
+            labelVariant="form"
+            hint={t('agents.iconHint', { kb: MAX_AGENT_ICON_BYTES / 1024 })}
+          >
+            <div className="flex items-center gap-3">
+              <RoleMark role={{ color, icon }} size={36} />
+              <Button type="button" size="sm" disabled={uploadingIcon} onClick={() => iconInput.current?.click()}>
+                {uploadingIcon ? t('agents.iconUploading') : icon ? t('agents.iconChange') : t('agents.iconChoose')}
+              </Button>
+              {icon && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={uploadingIcon}
+                  onClick={() => setIcon(undefined)}
+                >
+                  {t('agents.iconRemove')}
+                </Button>
+              )}
+              <Input
+                ref={iconInput}
+                type="file"
+                accept={AGENT_ICON_ACCEPT}
+                aria-label={t('agents.iconChoose')}
+                className="hidden"
+                onChange={(event) => {
+                  const [file] = event.currentTarget.files ?? []
+                  event.currentTarget.value = ''
+                  if (file) void uploadIcon(file)
+                }}
+              />
+            </div>
+          </Field>
+        )}
         <label className="flex items-start gap-3" htmlFor={`${ids}-reviewer`}>
           <Switch id={`${ids}-reviewer`} checked={reviewer} onCheckedChange={setReviewer} className="mt-0.5" />
           <span className="flex flex-col">
@@ -521,7 +590,7 @@ function AgentForm({
           <Button type="button" variant="bare" onClick={onClose}>
             {t('common.cancel')}
           </Button>
-          <Button type="submit" variant="primary" disabled={saving}>
+          <Button type="submit" variant="primary" disabled={saving || uploadingIcon}>
             {saving ? t('agents.saving') : agent ? t('agents.save') : t('agents.create')}
           </Button>
         </ModalActions>

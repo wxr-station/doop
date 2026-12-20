@@ -1,6 +1,7 @@
 import { reportError } from './errorReports.ts'
-import { Router, type Request, type Response } from 'express'
+import express, { Router, type Request, type Response } from 'express'
 import {
+  MAX_AGENT_ICON_BYTES,
   parseBuiltInAgentPatch,
   parseCustomAgentInput,
   parseCustomAgentPatch,
@@ -22,6 +23,7 @@ import {
 import { isWorkspaceMember } from './workspaces.ts'
 import { broadcastCustomAgents } from './actions.ts'
 import { captureFeature } from './featureEvents.ts'
+import { AgentIconError, isAgentIcon, storeAgentIcon } from './agentIcons.ts'
 
 /** /api/agents: the custom agents Settings and Workspace manage, and under
  *  /api/agents/builtin the same team's changes to the built-in agents. `?workspace=`
@@ -55,6 +57,32 @@ function failed(res: Response, e: unknown, what: string) {
   }
 }
 
+/** An icon the body names must be one stored by the route below. */
+async function iconRefused(icon: string | null | undefined, res: Response): Promise<boolean> {
+  if (!icon || (await isAgentIcon(icon))) return false
+  res.status(400).json({ error: 'upload the icon again: it must be a PNG or SVG stored here' })
+  return true
+}
+
+/* An agent's icon: raw PNG or SVG bytes in, its URL out, which the agent form
+   then sends as the agent's `icon`. The type comes from the bytes. */
+customAgentsRouter.post(
+  '/icon',
+  express.raw({ type: () => true, limit: MAX_AGENT_ICON_BYTES + 1024 }),
+  async (req, res) => {
+    try {
+      const icon = await storeAgentIcon(req.user!.id, Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0))
+      res.json({ icon })
+    } catch (e) {
+      if (e instanceof AgentIconError) res.status(400).json({ error: e.message })
+      else {
+        reportError(e, { where: 'agents.icon', req })
+        res.status(500).json({ error: 'the icon could not be saved — try again' })
+      }
+    }
+  },
+)
+
 customAgentsRouter.get('/', (req, res) => {
   const scope = scopeOf(req, res)
   if (scope) res.json(listCustomAgents(scope, req.user!.id))
@@ -65,6 +93,7 @@ customAgentsRouter.post('/', async (req, res) => {
   if (!scope) return
   const input = parseCustomAgentInput(req.body)
   if (!input.ok) return res.status(400).json({ error: input.error })
+  if (await iconRefused(input.value.icon, res)) return
   const userId = req.user!.id
   try {
     const agent = await createCustomAgent(scope, userId, input.value, () => canUseAgentScope(scope, userId))
@@ -85,6 +114,7 @@ customAgentsRouter.patch('/:handle', async (req, res) => {
   if (!scope) return
   const patch = parseCustomAgentPatch(req.body)
   if (!patch.ok) return res.status(400).json({ error: patch.error })
+  if (await iconRefused(patch.value.icon, res)) return
   const userId = req.user!.id
   try {
     const agent = await updateCustomAgent(scope, userId, req.params.handle, patch.value, () =>

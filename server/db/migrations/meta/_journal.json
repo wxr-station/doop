@@ -631,6 +631,13 @@
       "when": 1797697222158,
       "tag": "0089_external_agents_and_team_default",
       "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1797783549091,
+      "tag": "0090_agent_icons",
+      "breakpoints": true
     }
   ]
 }

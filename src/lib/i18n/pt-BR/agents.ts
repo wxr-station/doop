@@ -57,6 +57,15 @@ export const agents: Catalog['agents'] = {
     '{used} / {max} caracteres. Diga o que ele cuida, o que verifica e o que deve deixar como está. Digite / para citar uma skill que ele aplica em toda execução.',
   briefHintExternal: '{used} / {max} caracteres. Opcional: o que ele faz, para quem o menciona.',
   color: 'Cor',
+  icon: 'Ícone',
+  iconHint:
+    'PNG ou SVG, até {kb} KB. Escolha um arquivo ou cole uma imagem. Sem ícone, o agente usa a marca do Doop na sua cor.',
+  iconChoose: 'Escolher imagem',
+  iconChange: 'Trocar imagem',
+  iconRemove: 'Remover',
+  iconUploading: 'Enviando…',
+  iconFailed: 'Não foi possível enviar o ícone',
+  iconTooLarge: 'O ícone passa de {kb} KB: use uma imagem menor',
   reviewer: 'Revisão',
   reviewerHint:
     'Ele avalia o trabalho existente e pode terminar sem editar quando o frame já atende ao padrão. Deixe desligado para um agente que cria coisas.',

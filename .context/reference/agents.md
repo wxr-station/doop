@@ -28,6 +28,15 @@ page: [INDEX.md](INDEX.md).
   that is deleted or off goes to the default agent. Routes: `/api/agents`, `/api/agents/builtin` and
   `/api/agents/default` (`?workspace=`, members only). Tests: `customAgents.test.ts`, `customAgents.server.test.ts`,
   `customAgentsExternal.server.test.ts`.
+- Agent icons (`custom_agents.icon`, migration 0090; `server/agentIcons.ts`): a custom agent may wear a picture in
+  place of the Doop mark. The form takes a chosen or pasted PNG or SVG of at most 64 KB (`MAX_AGENT_ICON_BYTES`),
+  uploads its bytes to `POST /api/agents/icon`, which types them by sniffing and stores an ordinary `/a/` asset,
+  and saves the asset's URL with the agent (`icon`; null in a patch takes it away). Create and patch accept only an
+  `/a/<id>.png|svg` URL (`agentIconUrl`) whose asset row is a PNG or SVG within the limit; a built-in agent refuses
+  one. `RoleMark` draws it in an `<img>` filling the round badge, over the agent's color, and the Doop mark when there
+  is none or the URL is any other shape: never inline markup, so an SVG runs no script, and `/a/` serves SVG under a
+  CSP that loads nothing. The automations list, which spans canvases, keeps the neutral mark for custom agents.
+  Tests: `customAgentIcons.server.test.ts`, `agentIconsMigration.fast.test.ts`, `roleMark.test.tsx`.
 - Default agent (`agent_team_settings.default_agent`, migration 0089): the agent work addressed to no one goes to
   (a composer prompt without an @mention, an empty pipeline, work for an agent that is off or deleted), picked in
   the team card from the agents switched on, an external one included; no row is Doop. `rosterFor` marks it

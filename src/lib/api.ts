@@ -617,6 +617,13 @@ export const api = {
     }),
   removeAvatar: () => req<{ ok: boolean }>('/api/me/avatar', { method: 'DELETE' }),
   canvasFonts: (canvasId: string) => req<CustomFont[]>(`/api/canvases/${canvasId}/fonts`),
+  /** a custom agent's icon: raw PNG or SVG bytes in, the URL to save with the agent out */
+  uploadAgentIcon: (file: Blob) =>
+    req<{ icon: string }>('/api/agents/icon', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: file,
+    }),
   /** custom agents: a workspace's, or without one the signed-in person's own */
   listCustomAgents: (workspaceId?: string) => req<CustomAgent[]>(`/api/agents${agentScope(workspaceId)}`),
   createCustomAgent: (input: CustomAgentInput, workspaceId?: string) =>
