@@ -46,6 +46,24 @@ export interface RenderedConvention {
 const NOT_PROPS = new Set(['class', 'style', 'id'])
 const MODIFIER = /--|__/
 
+const squash = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, '')
+
+/** Whether a marker class or value is the component's own name: `dz-armed-button` or
+ *  `armed-button` for ArmedButton. Without the library's prefix, one leading segment (`ui-`)
+ *  is taken as it. */
+function namesIt(token: string, name: string, prefix?: string): boolean {
+  const own = squash(name)
+  if (!own) return false
+  if (prefix !== undefined) return token.startsWith(prefix) && squash(token.slice(prefix.length)) === own
+  return squash(token) === own || squash(token.replace(/^[^-_]*[-_]/, '')) === own
+}
+
+/** Whether a marker names the component it belongs to, rather than one it renders or wraps. */
+export function markerNamesIt(marker: RenderedMarker, name: string): boolean {
+  if (marker.value !== undefined && namesIt(marker.value, name, '')) return true
+  return !!marker.classes?.some((cls) => namesIt(cls, name))
+}
+
 /** A prop's value as a root attribute shows it: equal, or present (not "false") for a boolean. */
 function shows(prop: BooleanLike, value: string, attribute: string | undefined): boolean {
   if (attribute === value) return true
@@ -77,7 +95,20 @@ function attributeOf(
   const candidates = values.size > 1 ? names : names.filter((name) => name === own)
   const rank = (name: string) => (name === own ? 0 : name.startsWith('aria-') ? 1 : 2)
   candidates.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
-  return candidates.find((name) => renders.every((render) => shows(prop, render.value, attrOf(render.root, name))))
+  const showsAll = (name: string) => renders.every((render) => shows(prop, render.value, attrOf(render.root, name)))
+  /* an enum may leave the attribute out for one value (a control's "(none)", the default look): the
+     others must show theirs */
+  const showsBut = (name: string) => {
+    const absent = new Set(renders.filter((render) => attrOf(render.root, name) === undefined).map((r) => r.value))
+    const present = renders.filter((render) => attrOf(render.root, name) !== undefined)
+    return (
+      absent.size === 1 && present.length > 0 && present.every((render) => attrOf(render.root, name) === render.value)
+    )
+  }
+  return (
+    candidates.find(showsAll) ??
+    (isBooleanProp(prop) || values.size < 2 ? undefined : candidates.find((name) => name === own && showsBut(name)))
+  )
 }
 
 /** What a library component's root is recognised by in an app's pages, read from its captures:
@@ -103,7 +134,14 @@ export function renderedMarkerOf(
     /* a modifier (`ui-button--md`, `ui-card__body`) can look constant only because no control
        varies it: the block classes name the component, and with none the shortest does */
     const blocks = shared.filter((cls) => !MODIFIER.test(cls))
-    const classes = blocks.length ? blocks : [...shared].sort((a, b) => a.length - b.length).slice(0, 1)
+    /* the class naming this component is its marker, alone: a story's root may wear others (a
+       component that renders a Button wears `ui-button` too) */
+    const own = shared.filter((cls) => namesIt(cls, capture.name, prefix))
+    const classes = own.length
+      ? own
+      : blocks.length
+        ? blocks
+        : [...shared].sort((a, b) => a.length - b.length).slice(0, 1)
     if (classes.length) marker.classes = classes
   }
   const attribute = convention.attribute
@@ -164,7 +202,10 @@ function partOf(el: Element, parts: readonly LibraryPart[]): LibraryPart | { amb
   if (matching.length < 2) return matching[0]
   const best = Math.max(...matching.map((part) => specificity(part.marker)))
   const top = matching.filter((part) => specificity(part.marker) === best)
-  return top.length === 1 ? top[0] : { ambiguous: top }
+  if (top.length === 1) return top[0]
+  /* alike: the one the marker names (Button's `ui-button`, not an ArmedButton that renders one) */
+  const named = top.filter((part) => markerNamesIt(part.marker, part.name))
+  return named.length === 1 ? named[0] : { ambiguous: top }
 }
 
 /** A prop's value from the attribute it shows as, when it is one of the prop's values. */
