@@ -137,6 +137,7 @@ it('records how a library component marks its root, from its import’s conventi
   const { components } = await json<{ components: Def[] }>(await owner.get(`/api/canvases/${libraryId}`))
   expect(components.find((def) => def.name === 'Button')?.code?.rendered).toEqual({
     classes: ['ui-button'],
+    prefix: 'ui-',
     props: { 'data-variant': 'variant', 'data-full': 'full' },
   })
   /* a run not told the convention (the import section's Sync now) reads the one kept on the source */

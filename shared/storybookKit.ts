@@ -6,7 +6,7 @@ import type { DesignTokenInput } from './designTokens.ts'
 import type { ComponentCapture, CapturedProp } from './storybookAcquire.ts'
 import type { StoryCapture } from './storybookCapture.ts'
 import { DOOP_ATTR } from './doopAttrs.ts'
-import { renderedMarkerOf, type RenderedConvention } from './libraryParts.ts'
+import { markerNamesIt, renderedMarkerOf, type RenderedConvention } from './libraryParts.ts'
 
 /**
  * Captures of a Storybook component made into what Doop's component and token tools take.
@@ -567,6 +567,10 @@ function buildComponent(
   }
   if (convention && !rendered)
     notes.push('its root carries no mark of the library’s convention: apps’ screens cannot recognise it')
+  if (rendered && !markerNamesIt(rendered, capture.name))
+    notes.push(
+      `its story's root is marked ${[...(rendered.classes ?? []), ...(rendered.attribute ? [`${rendered.attribute}="${rendered.value}"`] : [])].join(' ')}, which does not name it (another component it renders or sits in?): where that component's own marker is published too, apps' parts go to that one`,
+    )
   const built = {
     title: capture.title,
     name: capture.name,
