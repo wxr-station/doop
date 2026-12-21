@@ -515,7 +515,24 @@ function tokensOf(root: Element, isNested: (el: Element) => boolean): Omit<Subtr
   return { own, nested }
 }
 
-const isInstanceRoot = (el: Element) => el.attrs.some((attr) => attr.name === DOOP_ATTR.instance)
+/** Whether an instance is drawn as captured markup (shared/libraryParts.ts): its root override
+ *  says so. What it draws is the page's capture, styled by the page's rules, not its component's. */
+function drawnAsCaptured(el: Element): boolean {
+  const overrides = el.attrs.find((attr) => attr.name === DOOP_ATTR.overrides)?.value
+  if (!overrides?.includes('"captured"')) return false
+  try {
+    const parts = JSON.parse(overrides) as Record<string, { captured?: unknown } | null>
+    return Object.values(parts).some((part) => part?.captured === true)
+  } catch {
+    return false
+  }
+}
+
+/* a nested instance's elements are its component's to style; one drawn as captured is the
+   main's own markup, so the main's rules for it (an app's utility class, a library sub-part's
+   class) are kept, not dropped as naming nothing */
+const isInstanceRoot = (el: Element) =>
+  el.attrs.some((attr) => attr.name === DOOP_ATTR.instance) && !drawnAsCaptured(el)
 
 function mainTokens(root: Element, variantAttrs: string[]): SubtreeTokens {
   const tokens = tokensOf(root, isInstanceRoot)

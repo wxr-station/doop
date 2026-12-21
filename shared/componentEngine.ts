@@ -652,7 +652,11 @@ function persistedParts(parts: InstanceOverrides['parts']): Record<string, PartO
       continue
     }
     const { use: _use, inheritProps: _inheritProps, ...rest } = saved
-    if (Object.keys(rest).length) kept[key] = rest
+    /* a root drawn as captured (shared/libraryParts.ts): its children are the DOM below, read back
+       from there (`readInstance`), so a screen whose every part is an instance is not held twice over */
+    const { html: _html, ...lean } = rest
+    const marked = rest.captured ? lean : rest
+    if (Object.keys(marked).length) kept[key] = marked
   }
   return kept
 }
@@ -907,6 +911,16 @@ function partsBelow(root: Element | undefined): Map<string, PartInfo> {
 export function readInstance(el: Element, def: Revision | undefined, ctx: EngineContext): InstanceState | undefined {
   const state = readMarker(el)
   if (!state) return undefined
+  /* drawn as captured (shared/libraryParts.ts): its children are the capture, kept in the DOM, not in
+     the marker (`persistedParts`), and nothing below is one of the template's parts. Read back from
+     the DOM whether or not the component is found (an older marker's copy is not trusted over it), so
+     it is never written back without them or with stale ones */
+  const capturedAt = Object.entries(state.overrides.parts ?? {}).find(([, part]) => part?.captured)
+  if (capturedAt) {
+    const [key, part] = capturedAt
+    const parts = { ...state.overrides.parts, [key]: { ...part, html: compactChildren(el, ctx) } }
+    return { ...state, overrides: clean({ ...state.overrides, parts }) }
+  }
   if (!def) return state
   const parts = partsOfShared(def.template)
   const merged: Record<string, PartOverride> = { ...state.overrides.parts }
@@ -1328,7 +1342,8 @@ export function reconcileInstance(el: Element, ctx: EngineContext, parentUse?: E
   const revision = ctx.atRev(marker.componentId, marker.rev)
   const current = ctx.find(marker.componentId)
   const known = revision ?? current
-  if (!known) return marker
+  /* one drawn as captured keeps its children from the DOM even so (`readInstance`) */
+  if (!known) return readInstance(el, undefined, ctx) ?? marker
   const read = readInstance(el, known, ctx) ?? marker
   if (!revision) return read
   const parts = partsOfShared(revision.template)

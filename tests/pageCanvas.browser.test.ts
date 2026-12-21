@@ -202,6 +202,45 @@ describe.skipIf(!findBrowserPath())('page camera and snapping', { timeout: 30_00
     expect(await page.evaluate(() => window.pageState().selectedId)).toBe('target')
   })
 
+  it('reads a component link against the canvas it opens, not the one a navigation left behind', async () => {
+    const main = {
+      ...frame('target', 'second', 3000),
+      html: '<main id="hero"><h1>Kit</h1><button data-doop-component="cbutton00">Go</button></main>',
+    }
+    const button = {
+      id: 'cbutton00',
+      name: 'Button',
+      description: '',
+      template: '<button>Go</button>',
+      css: '',
+      rawCss: '',
+      head: [],
+      props: [],
+      slots: [],
+      rev: 1,
+      mainFrameId: 'target',
+      history: [],
+      createdAt: 0,
+      updatedAt: 0,
+      updatedBy: 'User',
+    }
+    /* "Go to main component" from an app canvas holding the library's Button linked, with no
+       main of its own there: the app canvas is still in the store when the library's stage mounts */
+    const app = { ...canvas([frame('screen', 'first', 0)]), id: 'app', components: [{ ...button, mainFrameId: null }] }
+    await load(app, '?route=lib&component=cbutton00')
+    await page.evaluate((data) => window.seedPages(data), {
+      ...canvas([frame('original', 'first', 0), main]),
+      id: 'lib',
+      components: [button],
+    })
+    await waitState('the main’s page opens', () => window.pageState().activePageId === 'second')
+    await waitState(
+      'the main is picked',
+      () => window.pageState().selectedElement?.selector === '#hero > button:nth-of-type(1)',
+    )
+    expect(await page.evaluate(() => window.pageState().selectedId)).toBe('target')
+  })
+
   it('opens the web link under a ⌘-click, not the one hovered a moment before', async () => {
     const source = {
       ...frame('links', 'first', 0),

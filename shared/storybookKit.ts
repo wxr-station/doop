@@ -6,7 +6,8 @@ import type { DesignTokenInput } from './designTokens.ts'
 import type { ComponentCapture, CapturedProp } from './storybookAcquire.ts'
 import type { StoryCapture } from './storybookCapture.ts'
 import { DOOP_ATTR } from './doopAttrs.ts'
-import { markerNamesIt, renderedMarkerOf, type RenderedConvention } from './libraryParts.ts'
+import { renderedMarkerOf } from './libraryParts.ts'
+import { markerNamesIt, type RenderedConvention } from './renderedConvention.ts'
 
 /**
  * Captures of a Storybook component made into what Doop's component and token tools take.
@@ -79,6 +80,8 @@ function setAttr(el: Element, name: string, value: string | undefined) {
 const classesOf = (el: Element) => (attr(el, 'class') ?? '').split(/\s+/).filter(Boolean)
 const setClasses = (el: Element, classes: string[]) =>
   setAttr(el, 'class', classes.length ? classes.join(' ') : undefined)
+/* a flag shown on is present, valued or not (`data-big=""`) */
+const showsAs = (shown: string | undefined, value: string) => shown === value || (shown === 'true' && value === '')
 /** What a render's markup is, but its classes, and on its root a `data-<prop>` holding the value
  *  the render shows: what Doop stamps there itself, so a library marking its props that way
  *  (shared/libraryParts.ts) still varies only in CSS. Any other attribute differing is markup. */
@@ -90,7 +93,8 @@ const shapeOf = (els: Element[], shows: Record<string, string>) =>
       el.attrs
         .filter(
           (a) =>
-            a.name !== 'class' && !(index === 0 && a.name.startsWith('data-') && shows[a.name.slice(5)] === a.value),
+            a.name !== 'class' &&
+            !(index === 0 && a.name.startsWith('data-') && showsAs(shows[a.name.slice(5)], a.value)),
         )
         .sort((a, b) => a.name.localeCompare(b.name))
         .map((a) => [a.name, a.value]),

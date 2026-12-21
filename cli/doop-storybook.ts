@@ -19,7 +19,7 @@ import { createRequire } from 'node:module'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { acquireComponent, type ComponentCapture, type StoryTab } from '../shared/storybookAcquire.ts'
-import { ownPartSelector } from '../shared/libraryParts.ts'
+import { ownPartSelector } from '../shared/renderedConvention.ts'
 import { CAPTURE_ROOT_ATTR, storybookPage, type StoryCommand } from '../shared/storybookCapture.ts'
 import { groupComponents, parseStoryIndex, storybookBase, type StorybookComponent } from '../shared/storybookIndex.ts'
 
@@ -172,7 +172,24 @@ function wrap(page: AnyPage, colorScheme: (dark: boolean) => Promise<void>, idle
 /* ------------------------------------------------------------------ */
 /* Doop over MCP                                                       */
 
-async function callTool(server: string, key: string, name: string, args: Record<string, unknown>) {
+/* Doop takes a few imports a minute from one person: a push of many runs waits its turn */
+const RATE_LIMITED = /rate limit/i
+const RATE_WAIT_MS = 20_000
+const RATE_TRIES = 6
+
+async function callTool(server: string, key: string, name: string, args: Record<string, unknown>): Promise<string> {
+  for (let tries = 1; ; tries++) {
+    const answer = await callToolOnce(server, key, name, args)
+    if (!(answer.refused && RATE_LIMITED.test(answer.text)) || tries >= RATE_TRIES) {
+      if (answer.refused) fail(answer.text)
+      return answer.text
+    }
+    console.error(`Doop: ${answer.text}; trying again in ${RATE_WAIT_MS / 1000} s`)
+    await new Promise((resolve) => setTimeout(resolve, RATE_WAIT_MS))
+  }
+}
+
+async function callToolOnce(server: string, key: string, name: string, args: Record<string, unknown>) {
   const response = await fetch(new URL('/mcp', server), {
     method: 'POST',
     headers: {
@@ -195,8 +212,7 @@ async function callTool(server: string, key: string, name: string, args: Record<
   }
   if (body.error) fail(body.error.message)
   const text = body.result?.content.find((block) => block.type === 'text')?.text ?? ''
-  if (body.result?.isError) fail(text)
-  return text
+  return { text, refused: !!body.result?.isError }
 }
 
 interface JobAnswer {

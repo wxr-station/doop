@@ -73,10 +73,18 @@ const screen = {
       '<main class="today">',
       '<h1>Today</h1>',
       '<svg class="chart" width="40" height="20"><path d="M0 20L40 0"></path></svg>',
-      '<button class="ui-button ui-button--ghost w-full" data-variant="ghost" data-full="">Log a drink</button>',
+      '<button class="ui-button ui-button--ghost w-full h-12" data-variant="ghost" data-full="">',
+      'Log a drink<span class="ui-button-mark"></span>',
+      '</button>',
       '</main>',
     ].join(''),
-    ['.today { display: grid; gap: 8px; }', ...BUTTON_RULES, '.w-full { width: 100%; }'],
+    [
+      '.today { display: grid; gap: 8px; }',
+      ...BUTTON_RULES,
+      '.w-full { width: 100%; }',
+      '.h-12 { height: 48px; }',
+      '.ui-button-mark { border-top: 1px dashed; }',
+    ],
   ),
   variants: [],
   warnings: [],
@@ -108,6 +116,7 @@ interface Def {
   name: string
   template: string
   mainFrameId: string | null
+  css: string
   code?: { rendered?: unknown }
   source?: { canvasId: string; componentId: string; library?: boolean }
 }
@@ -174,10 +183,15 @@ it('writes the library parts of an app’s screen as instances linked to the lib
 
   /* its main draws the captured button: the app's classes and attributes, the instance marked */
   const main = frames.find((frame) => frame.id === made.mainFrameId)
-  const drawn = (main?.html ?? '').match(/<button[^>]*data-doop-instance="[^"]+"[^>]*>[^<]*<\/button>/)?.[0] ?? ''
-  expect(drawn).toContain('class="ui-button ui-button--ghost w-full"')
+  const drawn = (main?.html ?? '').match(/<button[^>]*data-doop-instance="[^"]+"[^>]*>.*?<\/button>/)?.[0] ?? ''
+  expect(drawn).toContain('class="ui-button ui-button--ghost w-full h-12"')
   expect(drawn).toContain('data-full=""')
-  expect(drawn).toContain('>Log a drink<')
+  expect(drawn).toContain('>Log a drink<span class="ui-button-mark"></span><')
+  /* the screen's rules for what it drew inside the instance (an app's utility class, the part's
+     own sub-element) stay with the screen: the instance draws the capture, not its component */
+  expect(made.css).toContain('.h-12')
+  expect(made.css).toContain('.w-full')
+  expect(made.css).toContain('.ui-button-mark')
   expect(drawn).not.toContain('sb-root')
 
   /* the same screen again: nothing to send */

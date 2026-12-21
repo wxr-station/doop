@@ -159,7 +159,8 @@ page: [INDEX.md](INDEX.md).
   `public/cli/doop-storybook.mjs` by `bun run build:storybook-cli`): a Storybook's stories into Doop
   components. `storybookPage` runs in the story's page (the server's renderer for a public
   Storybook; the developer's Playwright, Puppeteer or Chrome through the CLI for localhost or a VPN,
-  which sends captures to MCP `import_storybook` with an agent key): props from the preview's
+  which sends captures to MCP `import_storybook` with an agent key, waiting and trying again, up to six times
+  20 s apart, when Doop answers with its import rate limit): props from the preview's
   story store (enum and boolean controls as enum props, shown string args as text props), each
   value re-rendered over the addons channel, CSS from the CSSOM, decorators stepped past, dark
   through a theme global or `prefers-color-scheme`. `buildKit` turns the class differences between
@@ -174,12 +175,17 @@ page: [INDEX.md](INDEX.md).
   apps (`rendered_as`, the CLI's `--rendered-class-prefix` / `--rendered-attribute`), and each component keeps
   the marker classes or attribute and the root attributes its props show as in `code.rendered` (the convention is
   kept on the source for a sync that is not told). With the convention, each story is captured from the element it
-  marks as that component (`ownPartSelector`) where the story draws one, a render lacking it said as that value's
+  marks as that component (`ownPartSelector`, `shared/renderedConvention.ts`) where the story draws one (the first
+  that paints, past a transparent native control or a 1px element), a render lacking it said as that value's
   error; a root `data-<prop>` holding the value shown is a CSS variant, not a markup change. A part marked alike by
   two components goes to the one its marker names. An app's import writes every part of its screens that a published library
   component of its workspace declares as a `<doop-use>` of that component, taken up linked first
   (`import_component`), with the captured root (tag, attributes) and children as its overrides, so the screen
-  renders the captured markup exactly and stays pixel-identical; its props come from the mapped attributes. A part
+  renders the captured markup exactly and stays pixel-identical; its props come from the mapped attributes. The
+  screen keeps its own rules for the classes drawn inside such an instance (the library's classes as the app loaded
+  them, an app utility class, a sub-element's class: the kit rewrote the library component's own to prop rules, so
+  nothing else styles them), and a drawn instance's marker holds its captured root, its children read back from the
+  DOM (`shared/componentCss.ts`, `persistedParts` and `readInstance` in `shared/componentEngine.ts`). A part
   that cannot be (no root key in the published template, two components marked alike, a prop or slot of the screen
   bound inside it, a library component the canvas cannot take up) stays as captured markup, and each component's
   result lists both under `library`. Tests:

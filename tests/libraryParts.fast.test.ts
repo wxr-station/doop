@@ -1,14 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { parseFragment, serializeOuter, type DefaultTreeAdapterTypes as Tree } from 'parse5'
-import { contextOfDefs, expandUses } from '../shared/componentEngine.ts'
+import { compactDocument, contextOfDefs, expandUses, findMarked, reconcileInstance } from '../shared/componentEngine.ts'
+import { DOOP_ATTR } from '../shared/doopAttrs.ts'
 import type { ComponentDef } from '../shared/components.ts'
-import {
-  markerNamesIt,
-  ownPartSelector,
-  renderedMarkerOf,
-  useLibraryParts,
-  type LibraryPart,
-} from '../shared/libraryParts.ts'
+import { renderedMarkerOf, useLibraryParts, type LibraryPart } from '../shared/libraryParts.ts'
+import { markerNamesIt, ownPartSelector } from '../shared/renderedConvention.ts'
 import type { ComponentCapture } from '../shared/storybookAcquire.ts'
 import type { StoryCapture } from '../shared/storybookCapture.ts'
 
@@ -249,6 +245,38 @@ describe('a screen’s library parts as instances', () => {
     /* each is an instance of its library component */
     expect(out.match(new RegExp(`data-doop-instance="${button.id}"`, 'g'))).toHaveLength(2)
     expect(out).toContain(`data-doop-instance="${card.id}"`)
+  })
+
+  it('keeps a captured part’s children once, in the DOM, and reads them back from there', () => {
+    const { out } = expand(useLibraryParts(screen, parts).html)
+    /* the instance's marker holds its captured root, not its children again */
+    const markers = [...out.matchAll(/data-doop-overrides="([^"]*)"/g)].map((match) =>
+      match[1]!.replace(/&quot;/g, '"'),
+    )
+    expect(markers.length).toBeGreaterThan(0)
+    for (const marker of markers)
+      expect(JSON.parse(marker)).not.toHaveProperty([Object.keys(JSON.parse(marker))[0]!, 'html'])
+    /* written back as <doop-use> and drawn again, the screen is the same */
+    const ctx = contextOfDefs(() => [button, card])
+    const again = compactDocument(out, ctx)
+    expect(again).toContain('<doop-use')
+    expect(asPageSees(expand(again).out)).toBe(asPageSees(screen))
+    /* the same with the Button's component not found: its children still go back into its overrides */
+    const unknown = compactDocument(
+      out,
+      contextOfDefs(() => [card]),
+    )
+    expect(unknown).toContain('Log a drink')
+    expect(unknown).toContain('&quot;html&quot;:&quot;Save&quot;')
+    const saved = findMarked(out, DOOP_ATTR.instance).find((found) => found.el.tagName === 'button')!
+    expect(
+      reconcileInstance(
+        saved.el,
+        contextOfDefs(() => [card]),
+      )?.overrides.parts,
+    ).toMatchObject({
+      r0: { captured: true, html: 'Save' },
+    })
   })
 
   it('keeps an attribute that is no value of its prop as captured, leaving the prop at its default', () => {

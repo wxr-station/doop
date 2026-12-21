@@ -262,6 +262,21 @@ describe('building a component from captures', () => {
     expect(buildKit([marked]).components[0]!.notes.join('\n')).not.toContain('changes the markup')
   })
 
+  it('takes a flag drawn present (`data-big=""`) as showing it on, not as a markup change', () => {
+    const flagged = capture()
+    flagged.props.push({
+      name: 'big',
+      arg: 'big',
+      kind: 'boolean',
+      options: ['false', 'true'],
+      values: [false, true],
+      default: 'false',
+    })
+    const on = story(button('bg-primary').replace('<button ', '<button data-big="" '), RULES)
+    flagged.variants.push({ prop: 'big', value: 'true', capture: on })
+    expect(buildKit([flagged]).components[0]!.notes.join('\n')).not.toContain('big=true changes the markup')
+  })
+
   it('carries token and local variables referenced only by a variant', () => {
     const input = capture()
     const variant = input.variants[0]!.capture!

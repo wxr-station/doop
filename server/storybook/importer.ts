@@ -8,7 +8,7 @@ import {
   type StorybookComponent,
 } from '../../shared/storybookIndex.ts'
 import { buildKit, type KitComponent } from '../../shared/storybookKit.ts'
-import { ownPartSelector, type RenderedConvention } from '../../shared/libraryParts.ts'
+import { ownPartSelector, type RenderedConvention } from '../../shared/renderedConvention.ts'
 import {
   FIDELITY_WARNING,
   MAX_STORYBOOK_COMPONENTS,
