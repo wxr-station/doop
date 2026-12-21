@@ -366,6 +366,17 @@ describe('the pieces', () => {
     expect(rules[0]).toBe('*, ::before, ::after { --tw-shadow: 0 0 #0000; }')
   })
 
+  it('puts Tailwind’s defaults, as the CSSOM writes their @supports, before the utilities that set them', () => {
+    const rules = cleanRules([
+      ':where(.space-x-reverse > :not(:last-child)) { --tw-space-x-reverse: 1; margin-inline-start: calc(1rem * var(--tw-space-x-reverse)); }',
+      '@layer properties{@supports (((-webkit-hyphens: none)) and (not (margin-trim: inline))) or ((-moz-orient: inline) and (not (color: rgb(from red r g b)))) { *, ::before, ::after { --tw-space-x-reverse: 0; } }}',
+    ])
+    expect(rules).toEqual([
+      '*, ::before, ::after { --tw-space-x-reverse: 0; }',
+      ':where(.space-x-reverse > :not(:last-child)) { --tw-space-x-reverse: 1; margin-inline-start: calc(1rem * var(--tw-space-x-reverse)); }',
+    ])
+  })
+
   it('tells tokens from the rest', () => {
     expect(tokenType('--primary', 'oklch(0.2 0 0)')).toBe('color')
     expect(tokenType('--radius', '0.625rem')).toBe('radius')

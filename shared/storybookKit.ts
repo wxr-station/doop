@@ -234,15 +234,20 @@ export function darkSelector(selector: string): string {
 const JUNK =
   /scrollbar-color|::-webkit-search|-webkit-date|calendar-picker|spin-button|::-webkit-scrollbar|#storybook|\.sb-show|\.sb-main/
 
+const TAILWIND_DEFAULTS = /^@supports\s*\(+\s*-webkit-hyphens|^@layer\s+properties\b/
+
 /** The captured rules as a component's stylesheet: one rule a block, desktop pointer, Doop's
  *  dark, Tailwind's defaults trimmed, duplicates out. */
 export function cleanRules(rules: string[]): string[] {
   const seen = new Set<string>()
   const out: string[] = []
-  const push = (rule: string) => {
+  /* Tailwind's --tw-* defaults, first: they stand in for its lowest layer (`properties`), so every
+     utility after them wins, a `:where()` one of no specificity (`space-x-reverse`) included */
+  const defaults: string[] = []
+  const push = (rule: string, to = out) => {
     if (!seen.has(rule)) {
       seen.add(rule)
-      out.push(rule)
+      to.push(rule)
     }
   }
   for (const block of rules.flatMap(topLevelRules)) {
@@ -264,9 +269,12 @@ export function cleanRules(rules: string[]): string[] {
     }
     /* Tailwind's --tw-* defaults sit behind an @supports only browsers without @property pass
        (`@supports (((-webkit-hyphens: none)) and …) or …`, as the CSSOM writes it): always here */
-    if (/^@supports\s*\(+\s*-webkit-hyphens/.test(text) || /^@layer\s+properties\b/.test(text)) {
-      const open = openBrace(text)
-      for (const inner of topLevelRules(text.slice(open + 1, text.lastIndexOf('}')))) push(inner)
+    if (TAILWIND_DEFAULTS.test(text)) {
+      const unwrap = (block: string): void => {
+        if (!TAILWIND_DEFAULTS.test(block)) return push(block, defaults)
+        topLevelRules(block.slice(openBrace(block) + 1, block.lastIndexOf('}'))).forEach(unwrap)
+      }
+      unwrap(text)
       continue
     }
     const peeled = peel(text)
@@ -276,8 +284,9 @@ export function cleanRules(rules: string[]): string[] {
     } else push(text)
   }
   /* Tailwind's universal --tw-* defaults: only the ones something reads */
-  const used = new Set([...out.join('\n').matchAll(/var\(\s*(--tw-[\w-]+)/g)].map((match) => match[1]!))
-  return out
+  const all = [...defaults, ...out]
+  const used = new Set([...all.join('\n').matchAll(/var\(\s*(--tw-[\w-]+)/g)].map((match) => match[1]!))
+  return all
     .map((rule) => {
       const peeled = peel(rule)
       if (!peeled || !/^\*\s*,|^\*$/.test(peeled.selector) || !/--tw-/.test(peeled.body)) return rule

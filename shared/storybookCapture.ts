@@ -447,7 +447,7 @@ export async function storybookPage({
 
     /* -- CSS from the CSSOM: CSS-in-JS inserts rules whose <style> serializes empty -- */
     const parentFamily = root.parentElement && getComputedStyle(root.parentElement).fontFamily
-    const matchingSelectors = (selectorText: string, elements: Element[]) => {
+    const matchingSelectors = (selectorText: string, elements: Element[], scoped = false) => {
       const selectors: string[] = []
       let depth = 0
       let start = 0
@@ -465,7 +465,8 @@ export async function storybookPage({
       return selectors.filter((selector) => {
         if (/#storybook|\.sb-|#root\b|docs-story/.test(selector)) return false
         try {
-          const test = relaxed(selector)
+          /* in an @scope block `:scope` is the scope's root, which matches when its rules do */
+          const test = relaxed(scoped ? selector.replace(/:scope\b/g, '*') : selector)
           return elements.some((el) => el.matches(test))
         } catch {
           return false
@@ -474,12 +475,13 @@ export async function storybookPage({
     }
     const DOCUMENT_ONLY = /^\s*(?::root|:host|html|body)(?:\s*,\s*(?::root|:host|html|body))*\s*$/
     const kept: string[] = []
-    const keyframes = new Map<string, string>()
+    const keyframes: { name: string; text: string }[] = []
     /* @property, @counter-style and @font-palette-values: definitions a rule names, by name. A
        registered property is what gives Tailwind's --tw-* their initial values (`translate:
        var(--tw-translate-x) var(--tw-translate-y)` with one unset draws nothing without it) and
-       keeps them from inheriting */
-    const definitions = new Map<string, string>()
+       keeps them from inheriting. Every copy of a name is kept, in source order: one in an @media may
+       stand in for another only where it applies */
+    const definitions: { name: string; text: string }[] = []
     const wrapped = (text: string, wrap: string[]) => wrap.reduceRight((inner, at) => `${at}{${inner}}`, text)
     const faces: { family: string; text: string }[] = []
     const seen = new Set<CSSStyleSheet>()
@@ -513,26 +515,31 @@ export async function storybookPage({
             [...wrap, `@container ${rule.containerName} ${rule.containerQuery}`.replace(/\s+/g, ' ')],
             base,
           )
-        else if (rule instanceof CSSKeyframesRule) keyframes.set(rule.name, wrapped(rule.cssText, wrap))
+        else if (rule instanceof CSSKeyframesRule)
+          keyframes.push({ name: rule.name, text: wrapped(rule.cssText, wrap) })
         else if (typeof CSSPropertyRule !== 'undefined' && rule instanceof CSSPropertyRule)
-          definitions.set(rule.name, rule.cssText)
+          definitions.push({ name: rule.name, text: rule.cssText })
         else if (typeof CSSCounterStyleRule !== 'undefined' && rule instanceof CSSCounterStyleRule)
-          definitions.set(rule.name, wrapped(rule.cssText, wrap))
+          definitions.push({ name: rule.name, text: wrapped(rule.cssText, wrap) })
         else if (typeof CSSFontPaletteValuesRule !== 'undefined' && rule instanceof CSSFontPaletteValuesRule)
-          definitions.set(rule.name, wrapped(rule.cssText, wrap))
+          definitions.push({ name: rule.name, text: wrapped(rule.cssText, wrap) })
         else if (rule instanceof CSSFontFaceRule)
           faces.push({
             family: rule.style.getPropertyValue('font-family').replace(/["']/g, '').trim(),
             text: absolute(rule.cssText, base),
           })
         else if (rule instanceof CSSStyleRule) {
-          if (DOCUMENT_ONLY.test(rule.selectorText) || !matchingSelectors(rule.selectorText, live).length) continue
+          const scoped = wrap.some((at) => at.startsWith('@scope'))
+          if (DOCUMENT_ONLY.test(rule.selectorText) || !matchingSelectors(rule.selectorText, live, scoped).length)
+            continue
           const texts = [absolute(rule.cssText, base)]
           /* The story's parent is absent from the imported component. Resolve explicit
              inheritance on the root at this rule's cascade position and specificity.
              The same selector on descendants must still inherit from their live parent. */
           if (parentFamily && /^(?:inherit|unset)$/.test(rule.style.fontFamily)) {
-            const selectors = matchingSelectors(rule.selectorText, [root!]).map((s) => `${s.trim()}:where(.sb-root)`)
+            const selectors = matchingSelectors(rule.selectorText, [root!], scoped).map(
+              (s) => `${s.trim()}:where(.sb-root)`,
+            )
             const priority = rule.style.getPropertyPriority('font-family') ? ' !important' : ''
             if (selectors.length) texts.push(`${selectors.join(', ')} { font-family: ${parentFamily}${priority}; }`)
           }
@@ -574,14 +581,18 @@ export async function storybookPage({
     const names = (name: string) => new RegExp(`(?:^|[^\\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`)
     /* the animations the rules run, through a variable too (Tailwind's `animation:
        var(--animate-spin)` with `--animate-spin: spin 1s linear infinite`) */
+    /* a variable an animated element sets itself is not on the root: the first element drawn with one */
+    const anywhere = (name: string) =>
+      vars[name] ?? live.map((el) => getComputedStyle(el).getPropertyValue(name).trim()).find(Boolean) ?? `var(${name})`
     const animations = [...css.matchAll(/animation(?:-name)?\s*:([^;}]*)/g)]
-      .map((match) => match[1]!.replace(/var\(\s*(--[\w-]+)[^)]*\)/g, (all, name: string) => vars[name] ?? all))
+      .map((match) => match[1]!.replace(/var\(\s*(--[\w-]+)[^)]*\)/g, (_all, name: string) => anywhere(name)))
       .join('\n')
-    const runs = [...keyframes].filter(([name]) => names(name).test(animations)).map(([, text]) => text)
+    const runs = keyframes.filter(({ name }) => names(name).test(animations)).map(({ text }) => text)
     resolve(runs.join('\n'))
     kept.push(...runs)
-    const naming = [...kept, ...Object.values(vars)].join('\n')
-    for (const [name, text] of definitions) if (names(name).test(naming)) kept.push(text)
+    /* named where read, not where set: Tailwind's universal defaults set every --tw-* the sheet has */
+    const naming = [...kept, ...Object.values(vars)].join('\n').replace(/(^|[{;\s])--[\w-]+\s*:/g, '$1')
+    for (const { name, text } of definitions) if (names(name).test(naming)) kept.push(text)
 
     /* -- the text style it drew with (its own, as computed: what the page and the browser gave
        it, a button's own font included), and the faces of the families it names -- */
