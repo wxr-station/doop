@@ -262,8 +262,9 @@ export function cleanRules(rules: string[]): string[] {
       text = text.slice(open + 1, text.lastIndexOf('}')).trim()
       if (topLevelRules(text).length !== 1) break
     }
-    /* Tailwind's --tw-* defaults sit behind an @supports only some browsers pass: always here */
-    if (/^@supports\s*\(\(-webkit-hyphens/.test(text) || /^@layer\s+properties\b/.test(text)) {
+    /* Tailwind's --tw-* defaults sit behind an @supports only browsers without @property pass
+       (`@supports (((-webkit-hyphens: none)) and …) or …`, as the CSSOM writes it): always here */
+    if (/^@supports\s*\(+\s*-webkit-hyphens/.test(text) || /^@layer\s+properties\b/.test(text)) {
       const open = openBrace(text)
       for (const inner of topLevelRules(text.slice(open + 1, text.lastIndexOf('}')))) push(inner)
       continue

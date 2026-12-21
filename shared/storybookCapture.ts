@@ -475,6 +475,12 @@ export async function storybookPage({
     const DOCUMENT_ONLY = /^\s*(?::root|:host|html|body)(?:\s*,\s*(?::root|:host|html|body))*\s*$/
     const kept: string[] = []
     const keyframes = new Map<string, string>()
+    /* @property, @counter-style and @font-palette-values: definitions a rule names, by name. A
+       registered property is what gives Tailwind's --tw-* their initial values (`translate:
+       var(--tw-translate-x) var(--tw-translate-y)` with one unset draws nothing without it) and
+       keeps them from inheriting */
+    const definitions = new Map<string, string>()
+    const wrapped = (text: string, wrap: string[]) => wrap.reduceRight((inner, at) => `${at}{${inner}}`, text)
     const faces: { family: string; text: string }[] = []
     const seen = new Set<CSSStyleSheet>()
     const walk = (rules: CSSRuleList, wrap: string[], base: string) => {
@@ -492,6 +498,8 @@ export async function storybookPage({
               /* cross-origin without CORS: its rules cannot be read */
             }
           }
+          /* layers are flattened in source order, which is their order in the usual sheet (Tailwind's
+             theme, base, components, utilities), so a layer statement says nothing more */
         } else if (typeof CSSLayerBlockRule !== 'undefined' && rule instanceof CSSLayerBlockRule)
           walk(rule.cssRules, wrap, base)
         else if (rule instanceof CSSMediaRule) {
@@ -505,7 +513,13 @@ export async function storybookPage({
             [...wrap, `@container ${rule.containerName} ${rule.containerQuery}`.replace(/\s+/g, ' ')],
             base,
           )
-        else if (rule instanceof CSSKeyframesRule) keyframes.set(rule.name, rule.cssText)
+        else if (rule instanceof CSSKeyframesRule) keyframes.set(rule.name, wrapped(rule.cssText, wrap))
+        else if (typeof CSSPropertyRule !== 'undefined' && rule instanceof CSSPropertyRule)
+          definitions.set(rule.name, rule.cssText)
+        else if (typeof CSSCounterStyleRule !== 'undefined' && rule instanceof CSSCounterStyleRule)
+          definitions.set(rule.name, wrapped(rule.cssText, wrap))
+        else if (typeof CSSFontPaletteValuesRule !== 'undefined' && rule instanceof CSSFontPaletteValuesRule)
+          definitions.set(rule.name, wrapped(rule.cssText, wrap))
         else if (rule instanceof CSSFontFaceRule)
           faces.push({
             family: rule.style.getPropertyValue('font-family').replace(/["']/g, '').trim(),
@@ -522,10 +536,11 @@ export async function storybookPage({
             const priority = rule.style.getPropertyPriority('font-family') ? ' !important' : ''
             if (selectors.length) texts.push(`${selectors.join(', ')} { font-family: ${parentFamily}${priority}; }`)
           }
-          for (let text of texts) {
-            for (const at of [...wrap].reverse()) text = `${at}{${text}}`
-            kept.push(text)
-          }
+          for (const text of texts) kept.push(wrapped(text, wrap))
+        } else if (rule instanceof CSSGroupingRule) {
+          /* any other block of rules (@scope, @starting-style): its rules, under its own prelude */
+          const prelude = rule.cssText.slice(0, rule.cssText.indexOf('{')).replace(/\s+/g, ' ').trim()
+          if (prelude.startsWith('@')) walk(rule.cssRules, [...wrap, prelude], base)
         }
       }
     }
@@ -539,22 +554,34 @@ export async function storybookPage({
         if (sheet.href) warnings.push(`a stylesheet from ${new URL(sheet.href).host} could not be read (no CORS)`)
       }
     }
-    const css = kept.join('\n')
-    for (const [name, text] of keyframes)
-      if (new RegExp(`animation(?:-name)?\\s*:[^;}]*\\b${name}\\b`).test(css)) kept.push(text)
-
     /* -- custom properties, resolved where the root is (a decorator may set the theme) -- */
     const computed = getComputedStyle(root)
     const vars: Record<string, string> = {}
-    const queue = [...css.matchAll(/var\(\s*(--[\w-]+)/g)].map((match) => match[1]!)
-    while (queue.length) {
-      const name = queue.pop()!
-      if (name in vars) continue
-      const value = computed.getPropertyValue(name).trim()
-      if (!value) continue
-      vars[name] = value
-      for (const match of value.matchAll(/var\(\s*(--[\w-]+)/g)) queue.push(match[1]!)
+    const resolve = (from: string) => {
+      const queue = [...from.matchAll(/var\(\s*(--[\w-]+)/g)].map((match) => match[1]!)
+      while (queue.length) {
+        const name = queue.pop()!
+        if (name in vars) continue
+        const value = computed.getPropertyValue(name).trim()
+        if (!value) continue
+        vars[name] = value
+        for (const match of value.matchAll(/var\(\s*(--[\w-]+)/g)) queue.push(match[1]!)
+      }
     }
+    const css = kept.join('\n')
+    resolve(css)
+    /* -- the at-rules what is kept names -- */
+    const names = (name: string) => new RegExp(`(?:^|[^\\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`)
+    /* the animations the rules run, through a variable too (Tailwind's `animation:
+       var(--animate-spin)` with `--animate-spin: spin 1s linear infinite`) */
+    const animations = [...css.matchAll(/animation(?:-name)?\s*:([^;}]*)/g)]
+      .map((match) => match[1]!.replace(/var\(\s*(--[\w-]+)[^)]*\)/g, (all, name: string) => vars[name] ?? all))
+      .join('\n')
+    const runs = [...keyframes].filter(([name]) => names(name).test(animations)).map(([, text]) => text)
+    resolve(runs.join('\n'))
+    kept.push(...runs)
+    const naming = [...kept, ...Object.values(vars)].join('\n')
+    for (const [name, text] of definitions) if (names(name).test(naming)) kept.push(text)
 
     /* -- the text style it drew with (its own, as computed: what the page and the browser gave
        it, a button's own font included), and the faces of the families it names -- */

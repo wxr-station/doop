@@ -145,6 +145,56 @@ describe.skipIf(!findBrowserPath())('capturing a Storybook story', () => {
     expect(JSON.stringify(capture.darkVars ?? {})).not.toContain('blob:')
   })
 
+  it('keeps the @property, layered defaults and var-named @keyframes a Tailwind v4 sheet draws with', async () => {
+    await tab().open(new URL('iframe.html?id=ui-button--default', fixtureUrl('')).href)
+    /* as Tailwind v4 writes it: translate built from two registered properties, one left unset */
+    await page.addStyleTag({
+      content: String.raw`
+        @layer properties;
+        @layer theme, base, components, utilities;
+        @layer theme { :root { --animate-spin: spin 1s linear infinite; } }
+        @layer utilities {
+          .-translate-x-1\/2 { --tw-translate-x: calc(1 / 2 * -100%); translate: var(--tw-translate-x) var(--tw-translate-y); }
+          .animate-spin { animation: var(--animate-spin); }
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        @keyframes unused-frames { to { opacity: 0; } }
+        @property --tw-translate-x { syntax: "*"; inherits: false; initial-value: 0; }
+        @property --tw-translate-y { syntax: "*"; inherits: false; initial-value: 0; }
+        @property --tw-unused-prop { syntax: "*"; inherits: false; initial-value: 0; }
+        @layer properties {
+          @supports (((-webkit-hyphens: none)) and (not (margin-trim: inline))) or ((-moz-orient: inline) and (not (color: rgb(from red r g b)))) {
+            *, ::before, ::after, ::backdrop { --tw-translate-x: 0; --tw-translate-y: 0; }
+          }
+        }`,
+    })
+    await page.$eval('.label', (label) => label.classList.add('-translate-x-1/2', 'animate-spin'))
+    const live = await page.$eval('.label', (label) => getComputedStyle(label).translate)
+    expect(live).not.toBe('none')
+
+    const capture = await acquireComponent({ ...tab(), open: async () => {} }, new URL(fixtureUrl('')), component)
+    const css = capture.base.rules.join('\n')
+    expect(css).toContain('@property --tw-translate-x')
+    expect(css).toContain('@property --tw-translate-y')
+    expect(css).not.toContain('--tw-unused-prop')
+    expect(css).toMatch(/@keyframes spin\b/)
+    expect(css).not.toContain('unused-frames')
+
+    const built = buildKit([capture]).components[0]!
+    /* the defaults unwrapped from the @supports only browsers without @property pass */
+    expect(built.css).not.toContain('-webkit-hyphens')
+    await page.setContent(`<style>${built.css}</style>${built.html}`)
+    expect(await page.$eval('.label', (label) => getComputedStyle(label).translate)).toBe(live)
+    expect(await page.$eval('.label', (label) => getComputedStyle(label).animationName)).toBe('spin')
+    /* registered, so a child does not inherit the parent's shift */
+    await page.$eval('.label', (label) =>
+      label.append(Object.assign(document.createElement('i'), { className: 'child' })),
+    )
+    expect(
+      await page.$eval('.child', (child) => getComputedStyle(child).getPropertyValue('--tw-translate-x').trim()),
+    ).toBe('0')
+  })
+
   it('takes the first marked part that paints, past one laid invisibly before it', async () => {
     await tab().open(new URL('iframe.html?id=ui-button--default', fixtureUrl('')).href)
     await page.evaluate(() => {

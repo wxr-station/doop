@@ -43,8 +43,11 @@ An extension (`server/storybook/`, `src/integrations/storybook/`), removable as 
 - HTML: the root cloned, scripts and Storybook scaffolding out, React/Radix generated ids out.
 - CSS: every rule in `document.styleSheets` (the CSSOM, so CSS-in-JS counts) that could apply to
   an element of the root with states, pseudo-elements and `:not()` relaxed, inside its
-  `@media`/`@supports`/`@container`/`@layer` wrappers (layers flattened); keyframes it names;
-  `@font-face` rules for the families it uses. Document rules (`:root`, `html`, `body`) are not
+  `@media`/`@supports`/`@container`/`@layer`/`@scope` wrappers (layers flattened in source order); keyframes its
+  animations name, through a variable too; the `@property`, `@counter-style` and `@font-palette-values` rules it
+  names (Tailwind v4 builds `translate` and others from registered `--tw-*` properties, which draw nothing without
+  them); `@font-face` rules for the families it uses. Tailwind's `@supports` fallback for browsers without
+  `@property` is unwrapped, so its `--tw-*` defaults hold in every browser. Document rules (`:root`, `html`, `body`) are not
   copied; the root's own computed text style is (font, color, size, line height, smoothing), on
   `:where(.sb-root)` so the component's own rules win over it as they did in the story.
 - Custom properties the rules read, resolved transitively on the root, in light and (when the
