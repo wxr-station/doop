@@ -4,10 +4,10 @@ import { keyed } from '../shared/schemaFields.ts'
 import {
   MAX_PREVIEW_SIDE,
   PREVIEW_SIZE_MESSAGE,
-  templateReferences,
   type ComponentDef,
   type InstanceOverrides,
 } from '../shared/components.ts'
+import { componentClosure, composedCss } from '../shared/frameCompose.ts'
 import type { Frame } from '../shared/types.ts'
 import { withCanvasFaces } from './canvasFaces.ts'
 import { wholeDocument } from './frameCompose.ts'
@@ -16,6 +16,7 @@ import { renderInstance } from './componentEngine.ts'
 import { DOOP_ATTR } from '../shared/doopAttrs.ts'
 import { renderedHeight } from './renderLimits.ts'
 import { renderGrown, type RenderOptions } from './screenshot.ts'
+import { store } from './store.ts'
 
 const MAX_PREVIEWS = 12
 const SHEET_WIDTH = 720
@@ -48,14 +49,15 @@ export function previewCombinations(def: ComponentDef, props: z.infer<typeof pre
   return combos
 }
 
-function stylesFor(canvasId: string, def: ComponentDef, seen = new Set<string>()): string {
-  if (seen.has(def.id)) return ''
-  seen.add(def.id)
-  const nested = [...templateReferences(def.template)].map((reference) => {
-    const dependency = contextFor(canvasId).find(reference)
-    return dependency ? stylesFor(canvasId, dependency, seen) : ''
-  })
-  return `${nested.join('')}${def.head.join('\n')}<style ${DOOP_ATTR.componentCss}="${def.id}">\n${def.css}\n</style>\n`
+/** Its styles and those of the components in it, as a frame composes them. */
+function stylesFor(canvasId: string, def: ComponentDef): string {
+  const defs = componentClosure([def.id], [def, ...store.getComponents(canvasId).filter(({ id }) => id !== def.id)])
+  return defs
+    .map(
+      (used) =>
+        `${used.head.join('\n')}<style ${DOOP_ATTR.componentCss}="${used.id}">\n${composedCss(used, defs)}\n</style>\n`,
+    )
+    .join('')
 }
 
 const label = (combo: Record<string, string>) =>

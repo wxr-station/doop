@@ -116,11 +116,11 @@ page: [INDEX.md](INDEX.md).
   as `css_not_kept` when not (`extractComponentCss`'s `own`, `sortUnmatched`, #517). Tests: `componentCssEscapes.fast.test.ts`,
   the state and script-added cases in `componentTools.chrome.test.ts`.
 - A component's stylesheet comes after those of the components nested in it and weighs the same, so its rule for a
-  part it holds wins. A bare rule it has for an element of its own (`.hidden`) skips the elements a nested
-  component draws from its template when that component has the same rule under the same groups
-  (`leftToNested` in `shared/componentCss.ts`), so a nested `hidden md:flex` stays responsive. Slot content, a part
-  drawn as captured and a class given to the instance are still styled. It is worked out when the outer
-  main is saved: one saved before the nested component had the rule skips nothing until its next save. Tests:
+  part it holds wins. A bare rule it has for an element of its own (`.hidden`) skips the elements of a nested
+  template when that component has the same rule and goes on to say something else about them, so a nested
+  `hidden md:flex` stays responsive (`cssAround` in `shared/nestedRules.ts`). Slot content, a part drawn as
+  captured and a class given to the instance or its parts are still styled. It is worked out when a frame or a
+  preview is composed, so a stored stylesheet never holds it. Tests: `nestedRules.fast.test.ts`,
   `nestedComponentStyles.browser.test.ts`.
 - Rewriting a main (`update_component` html, `updateComponentIn`): `alignParts` carries old part keys
   onto the new markup where tag and place line up, then `carryBindings` gives an element that took an

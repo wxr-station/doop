@@ -211,6 +211,8 @@ const TEMPLATE_REFERENCE = new RegExp(
   'g',
 )
 
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>' }
+
 /** Every component a template names, by name or id, in the order it names them: the instances in
  *  its markup, and those inside the overrides of another instance (slot content, rewritten
  *  children, swaps), however deep. Read from the text, without parsing it. */
@@ -221,7 +223,8 @@ export function templateReferences(template: string): Set<string> {
     /* each overrides attribute around it escaped the `&` of the quote once and, as JSON, doubled
        the backslashes of the name */
     const depth = quote === '"' ? 0 : quote.split('amp;').length
-    references.add(name.replaceAll('\\'.repeat(2 ** depth), '\\').replace(/&(?:amp;)+/g, '&'))
+    const written = name.replaceAll('\\'.repeat(2 ** depth), '\\')
+    references.add(written.replace(/&(?:amp;)*(amp|lt|gt);/g, (_entity, of: string) => ENTITIES[of]!))
   }
   return references
 }

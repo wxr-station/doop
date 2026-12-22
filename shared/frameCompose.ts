@@ -10,6 +10,7 @@ import {
 } from './designTokens.ts'
 import { DOOP_ATTR } from './doopAttrs.ts'
 import { headSlots } from './htmlSlots.ts'
+import { cssAround } from './nestedRules.ts'
 
 /**
  * A frame's stored HTML is its source: the design, the font faces it loads and
@@ -77,6 +78,17 @@ export function usedComponentIds(html: string): Set<string> {
   return ids
 }
 
+/* a definition is replaced, never changed in place; the text is compared all the same */
+const references = new WeakMap<SharedComponent, { template: string; names: ReadonlySet<string> }>()
+
+function referencesIn(def: SharedComponent): ReadonlySet<string> {
+  const seen = references.get(def)
+  if (seen?.template === def.template) return seen.names
+  const names = templateReferences(def.template)
+  references.set(def, { template: def.template, names })
+  return names
+}
+
 /** These components and every one their templates are built from, deleted ones included (their
  *  instances still wear their styles), dependencies first whatever order the ids come in: a
  *  component's rules tie with those of one nested in it, and the later stylesheet wins. In a
@@ -87,11 +99,20 @@ export function componentClosure<T extends SharedComponent>(ids: Iterable<string
   const visit = (def: T | undefined) => {
     if (!def || seen.has(def.id)) return
     seen.add(def.id)
-    for (const reference of templateReferences(def.template)) visit(findComponent(defs, reference))
+    for (const reference of referencesIn(def)) visit(findComponent(defs, reference))
     ordered.push(def)
   }
   for (const id of ids) visit(defs.find((candidate) => candidate.id === id))
   return ordered
+}
+
+/** A component's stylesheet as a frame holding these components carries it (shared/nestedRules.ts). */
+export function composedCss(def: SharedComponent, defs: readonly SharedComponent[]): string {
+  if (!def.css.trim()) return ''
+  return cssAround(
+    def,
+    componentClosure([def.id], defs).filter((nested) => nested.id !== def.id),
+  )
 }
 
 /** The components whose blocks this document carries when composed. */
@@ -133,7 +154,8 @@ export function syncComponentHead(html: string, defs: readonly SharedComponent[]
       const marked = markedHeadTag(tag)
       if (!stripped.includes(tag) && !blocks.includes(marked)) blocks.push(marked)
     }
-    if (def.css.trim()) blocks.push(`<style ${DOOP_ATTR.componentCss}="${def.id}">\n${def.css}\n</style>`)
+    const css = composedCss(def, defs)
+    if (css) blocks.push(`<style ${DOOP_ATTR.componentCss}="${def.id}">\n${css}\n</style>`)
   }
   if (!blocks.length) return stripped === html ? html : stripped
   return insertIntoHead(stripped, blocks.join('\n'))
@@ -220,7 +242,9 @@ export function composeFrame(source: string, resources: FrameResources, options:
   const withComponents = syncComponentHead(design, defs)
   const tokens = tokensCss(tokensUsedBy(withComponents, resources.tokens), resources.themes)
   const html = placeTokenBlock(withComponents, tokens)
-  const shared = [tokens, ...defs.map((def) => `${def.id}\n${def.css}\n${def.head.join('\n')}`)].join('\u0000')
+  const shared = [tokens, ...defs.map((def) => `${def.id}\n${composedCss(def, defs)}\n${def.head.join('\n')}`)].join(
+    '\u0000',
+  )
   return { html: (html === source ? source : html) as ComposedHtml, shared }
 }
 

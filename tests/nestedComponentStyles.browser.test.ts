@@ -117,25 +117,62 @@ describe.skipIf(!findBrowserPath())('a component and one nested in it, styled by
     expect(await shown('nav', 'display')).toBe('none')
   })
 
-  it('makes no revision of a component saved again as it is', () => {
+  it('styles an inner element of a nested part by a class it gives it', async () => {
+    component(
+      'Columns',
+      `<div ${MAIN}><i class="h-tall">x</i><div class="columns" ${DOOP_ATTR.part}="colm">x</div></div>`,
+    )
+    const overrides = JSON.stringify({ colm: { attrs: { class: 'columns h-tall' } } }).replace(/"/g, '&quot;')
+    component(
+      'Screen',
+      `<main ${MAIN}><p class="h-tall">x</p><doop-use component="Columns" overrides="${overrides}"></doop-use></main>`,
+    )
+    expect(await shown('.columns', 'height')).toBe('180px')
+  })
+
+  it('leaves alone an element the nested part shows only under some props', async () => {
+    const def = nav().get()
+    /* as it stands in the definition: a condition the outer main does not meet draws nothing there */
+    const link = `<a class="hidden md:flex" id="promo" ${DOOP_ATTR.part}="prom" ${DOOP_ATTR.if}="promo">New</a>`
+    store.saveComponent(canvasId, {
+      ...def,
+      template: def.template.replace('</nav>', `${link}</nav>`),
+      props: [{ name: 'promo', type: 'boolean', default: 'false' }],
+    })
+    component(
+      'Screen',
+      `<main ${MAIN}><p class="hidden">x</p><doop-use component="Nav" promo="true"></doop-use></main>`,
+    )
+    expect(await shown('#promo', 'display')).toBe('flex')
+  })
+
+  it('leaves alone a rule the nested part took on after the outer component was saved', async () => {
+    const inner = component('Nav', `<nav ${MAIN} class="plain">x</nav>`)
+    component('Screen', `<main ${MAIN}><p class="hidden">x</p><doop-use component="Nav"></doop-use></main>`)
+    const main = (renderedHtml(inner.frameId) as string).replace('class="plain"', 'class="hidden md:flex"')
+    actions.updateFrame(inner.frameId, { html: main }, actor)
+    expect(await shown('nav', 'display')).toBe('flex')
+  })
+
+  it('keeps its theme on a nested part that has only the plain rule', async () => {
+    const plain = '.btn { height: 10px }'
+    component('Button', `<button ${MAIN} class="btn">x</button>`, plain)
+    component(
+      'Screen',
+      `<main ${MAIN}><p class="btn">x</p><doop-use component="Button"></doop-use></main>`,
+      `${plain} html.dark .btn { height: 20px }`,
+    )
+    await shown('button', 'height')
+    await page.evaluate(() => document.documentElement.classList.add('dark'))
+    expect(await page.$eval('button', (el) => getComputedStyle(el).height)).toBe('20px')
+  })
+
+  it('stores each component’s rules as they were written', () => {
     nav()
     const screen = component(
       'Screen',
       `<main ${MAIN}><p class="hidden">x</p><doop-use component="Nav"></doop-use></main>`,
     )
-    const { rev, css } = screen.get()
-    expect(css).toContain(':not(')
-    actions.updateFrame(screen.frameId, { html: `${renderedHtml(screen.frameId)}<!-- again -->` }, actor)
-    expect(screen.get()).toMatchObject({ rev, css })
-  })
-
-  it('writes the rules of a component as before when no nested part shares one', () => {
-    nav()
-    const screen = component(
-      'Screen',
-      `<main ${MAIN}><p class="block">x</p><doop-use component="Nav"></doop-use></main>`,
-    )
-    expect(screen.get().css).toContain('.block')
     expect(screen.get().css).not.toContain(':not(')
   })
 })

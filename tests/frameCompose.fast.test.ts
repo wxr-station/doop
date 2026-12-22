@@ -269,7 +269,7 @@ describe('composeFrame', () => {
 })
 
 describe('the order of component stylesheets', () => {
-  const attribute = (value: string) => value.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
+  const attribute = (value: string) => value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
   /** An instance whose part `a` holds this markup, as a template keeps it: in its overrides. */
   const holding = (id: string, html: string) =>
     `<doop-use component="${id}" overrides="${attribute(JSON.stringify({ a: { html } }))}"></doop-use>`
@@ -307,7 +307,7 @@ describe('the order of component stylesheets', () => {
     expect(order(['a', 'b'], [a, b, box])).toEqual(order(['a', 'b'], [a, b, box]))
   })
 
-  it.each(['Terms & notes', 'Nav\\Item', 'Trailing\\'])('reads the name %s at any depth', (name) => {
+  it.each(['Terms & notes', 'Nav\\Item', 'Trailing\\', 'Size < M'])('reads the name %s at any depth', (name) => {
     const named = `<doop-use component="${attribute(name)}"></doop-use>`
     const swapped = `<doop-use component="box" overrides="${attribute(JSON.stringify({ a: { swap: name } }))}"></doop-use>`
     expect([...templateReferences(named)]).toEqual([name])
