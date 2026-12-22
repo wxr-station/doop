@@ -5,15 +5,15 @@ import {
   InvalidCommandError,
   SURFACES,
   composeWithSupplies,
-  designSources,
   fieldsAfter,
   isRecord,
+  reopensSignOff,
   withCanvasSupplies,
   type CanvasSupplies,
   type FrameCommandStore,
 } from './frameCommands.ts'
 import { sameSource, storedForm, topSettled } from './frameCompose.ts'
-import { isDesignChange, type FrameFields } from './frameFields.ts'
+import type { FrameFields } from './frameFields.ts'
 import { restingHtml } from './frameRest.ts'
 import type { PrepareOptions } from './framePipeline.ts'
 import { refuseUnclosedUses } from './writeRefusal.ts'
@@ -479,7 +479,7 @@ function writeHtml(
   by: string,
   now: () => number,
 ): StreamFrameWrite {
-  const designChanged = isDesignChange({ html }, { ...before, html: prior }, designSources(store))
+  const designChanged = reopensSignOff(store, { html }, { ...before, html: prior })
   const next = fieldsAfter(store, before, {}, by, now, designChanged)
   const stored = store.compactFrames ? restingHtml(html, store.components()) : html
   store.updateFrame(next, { html, stored })

@@ -17,8 +17,8 @@ import {
   type FrameFields,
   type PlacedFrame,
 } from './frameFields.ts'
-import type { DesignSources } from './frameDesign.ts'
 import { restingHtml } from './frameRest.ts'
+import { isApproved } from './frameStatuses.ts'
 import { newInlineData, type Existing, type InlineData, type Surface } from './inlineData.ts'
 import type { Frame } from './types.ts'
 import { withWebFontLinks } from './webFonts.ts'
@@ -63,9 +63,15 @@ export function withCanvasSupplies(html: string, supplies: CanvasSupplies): stri
   return supplies.iconOrigin ? hostIconLinks(supplied, supplies.iconOrigin) : supplied
 }
 
-/** What tells the canvas's part of a document from its author's (shared/frameDesign.ts). */
-export function designSources(store: Pick<FrameCommandStore, 'components' | 'supplies'>): DesignSources {
-  return { ...store.supplies(), components: store.components() }
+/** Does a write send this frame's sign-off back to review (shared/frameFields.ts
+ *  `isDesignChange`)? What the canvas supplies is read only for a signed-off frame given other HTML. */
+export function reopensSignOff(
+  store: Pick<FrameCommandStore, 'components' | 'supplies'>,
+  patch: Partial<Pick<Frame, 'html' | 'width' | 'height'>>,
+  before: Pick<Frame, 'html' | 'width' | 'height' | 'approval'>,
+): boolean {
+  const sources = () => ({ ...store.supplies(), components: store.components() })
+  return isApproved(before.approval) && isDesignChange(patch, before, sources)
 }
 
 /** A document composed with the stylesheets of the components it uses and what the canvas
@@ -402,10 +408,10 @@ export function applyWrite(
   /* a restore takes over before it writes: an open stream is closed on the frame it replaces */
   const held = written && closing === 'before' ? closeOpenStream(store, before, prior, now) : { before, html: prior }
   const html = written?.html ?? held.html
-  const designChanged = isDesignChange(
+  const designChanged = reopensSignOff(
+    store,
     { html: written?.html, width: fields.width, height: fields.height },
     { ...held.before, html: held.html },
-    designSources(store),
   )
   const next = fieldsAfter(store, held.before, fields, by, now, designChanged)
   store.updateFrame(next, written && { html: written.html, stored: written.stored })
@@ -433,7 +439,7 @@ function closeOpenStream(
 ): { before: FrameFields; html: string; stored?: string } {
   const closing = store.closeStream?.(before.id, html)
   if (!closing) return { before, html }
-  const designChanged = isDesignChange({ html: closing.html }, { ...before, html }, designSources(store))
+  const designChanged = reopensSignOff(store, { html: closing.html }, { ...before, html })
   const next = fieldsAfter(store, before, {}, closing.by, now, designChanged)
   const stored = store.compactFrames ? restingHtml(closing.html, store.components()) : closing.html
   store.updateFrame(next, { html: closing.html, stored })

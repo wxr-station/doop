@@ -169,8 +169,8 @@ export const updateFrame = atomic(function updateFrame(
   const prevLocked = !!before.locked
   const prior = { ...priorState(before), html: prevHtml }
   const frame = store.updateFrame(frameId, patch, actor.name, {
-    sources: () => designSources(before.canvasId),
-    ...(opts.adopted ? { adopted: opts.adopted } : {}),
+    /* a stored property edit has reopened the sign-off in its row already: memory follows it */
+    ...(opts.adopted ? { adopted: opts.adopted } : { sources: () => designSources(before.canvasId) }),
   })
   if (!frame) return undefined
 

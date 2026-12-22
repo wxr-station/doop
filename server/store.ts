@@ -2350,7 +2350,7 @@ class Store {
       return undefined
     /* an actor's commit carries the sign-off the actor decided, in the patch when it moved */
     const decided = opts.annotation || (opts.adopted && !opts.adopted.stored)
-    const designChanged = !decided && isApproved(frame.approval) && isDesignChange(patch, frame, opts.sources?.())
+    const designChanged = !decided && isApproved(frame.approval) && isDesignChange(patch, frame, opts.sources)
     const c = this.canvases.get(frame.canvasId)!
     requireBoundary('store.updateFrame')
     checkPropertyCommit(frame.canvasId)

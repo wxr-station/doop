@@ -135,7 +135,8 @@ page: [INDEX.md](INDEX.md).
   version and names its writer, since somebody did save the frame. The server's store is told what the canvas
   supplies by its caller (`sources`, `designSources` in `server/canvasFaces.ts`); the shared commands read it from
   their own store; for an actor's commit the server takes the sign-off the actor decided. Component property edits
-  always reopen. Tests: `frameDesign.fast.test.ts`, `fontFrameWrites.test.ts`, the sign-off cases in
+  always reopen. A stream is compared chunk by chunk, so a design streamed again in several chunks reopens at its
+  first. An actor leaves icon hotlinks as written, so there a hotlink and Doop's copy are two designs. Tests: `frameDesign.fast.test.ts`, `fontFrameWrites.test.ts`, the sign-off cases in
   `actorCommands`, `actorStreamCommands` and `actorFrameMetaCommands.test.ts`, `storybookImport.test.ts` (an
   import that adds a font writes no frame that only names it).
 - Serialized markup compared as text (`shared/attrAngles.ts`): the server serializes with parse5 8.1, which writes

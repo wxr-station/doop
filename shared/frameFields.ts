@@ -43,11 +43,11 @@ export function pageMoveZ(onNewPage: readonly PlacedFrame[], current: number | u
 export function isDesignChange(
   patch: Partial<Pick<Frame, 'html' | 'width' | 'height'>>,
   before: Pick<Frame, 'html' | 'width' | 'height'>,
-  sources?: DesignSources,
+  sources?: () => DesignSources,
 ): boolean {
   if ((['width', 'height'] as const).some((key) => patch[key] !== undefined && patch[key] !== before[key])) return true
   if (patch.html === undefined || patch.html === before.html) return false
-  return !sources || !sameDesign(patch.html, before.html, sources)
+  return !sources || !sameDesign(patch.html, before.html, sources())
 }
 
 /** Sign-off after a design change: ready for dev goes back to review; anything else stands. */

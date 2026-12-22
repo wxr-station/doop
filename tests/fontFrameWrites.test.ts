@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Actor } from '../shared/types'
-import type { CustomFont } from '../shared/fonts'
+import { withFontFaces, type CustomFont } from '../shared/fonts'
 
 const versions = vi.hoisted(() => new Map<string, { id: string }>())
 
@@ -205,6 +205,14 @@ describe('sign-off, when a write brings in a font uploaded since', () => {
     expect(frame().approval?.status).toBe('ready_for_dev')
     actions.appendFrameHtml(id, SCREEN, agent, { start: true, done: true })
     expect(frame().approval?.status).toBe('ready_for_dev')
+  })
+
+  it('follows a component property edit, whose row was stored as reopened', () => {
+    const { id, frame } = signedOff()
+    const html = withFontFaces(SCREEN, library)
+    const adopted = { updatedAt: frame().updatedAt + 1, stored: true, property: true }
+    actions.updateFrame(id, { html }, human, { adopted })
+    expect(frame().approval?.status).toBe('needs_review')
   })
 
   it('goes back to review for an edit or a new size that arrives with the font', async () => {

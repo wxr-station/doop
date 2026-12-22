@@ -116,7 +116,7 @@ describe('the rest of what the canvas supplies', () => {
 
 it('a size, or HTML with nothing said of the canvas, is a design change', () => {
   const before = { html: PAGE, width: 640, height: 480 }
-  expect(isDesignChange({ html: FACED }, before, from())).toBe(false)
-  expect(isDesignChange({ html: FACED, width: 641 }, before, from())).toBe(true)
+  expect(isDesignChange({ html: FACED }, before, from)).toBe(false)
+  expect(isDesignChange({ html: FACED, width: 641 }, before, from)).toBe(true)
   expect(isDesignChange({ html: FACED }, before)).toBe(true)
 })
