@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import type { Frame } from '../../shared/types'
 import {
   FRAME_STATUS_CATEGORIES,
@@ -8,7 +7,7 @@ import {
   type FrameStatus,
   type FrameStatusCategory,
 } from '../../shared/frameStatuses'
-import { setFramesStatus, useFrameStatuses, useStatusOfFrames } from '../lib/frameApproval'
+import { setFramesStatus, useFrameStatuses, statusFrames, useStatusGroup } from '../lib/frameApproval'
 import { canApproveOpenCanvas, useStore } from '../lib/store'
 import { getLocale, useT, type PlainMessageKey, type Translate } from '../lib/i18n'
 import { Badge } from './ui/badge'
@@ -79,38 +78,24 @@ export function FrameApprovalBadge({ frame, compact = false }: { frame: Frame; c
 
 /** The Inspector's status picker: every status of the canvas, grouped by category. With the frame in a selection of
  *  several, it sets the status of them all. */
-export function FrameApprovalControl({
-  frame,
-  hasUnsavedChanges = false,
-}: {
-  frame: Frame
-  hasUnsavedChanges?: boolean
-}) {
+export function FrameApprovalControl({ frame: shown }: { frame: Frame }) {
   const t = useT()
   const statuses = useFrameStatuses()
-  const [saving, setSaving] = useState(false)
-  const selectedIds = useStore((s) => s.selectedIds)
-  const groupIds = selectedIds.includes(frame.id) ? selectedIds : [frame.id]
-  const several = groupIds.length > 1
+  const { count, sharedId, awaitingChanges, saving } = useStatusGroup(shown)
+  const several = count > 1
+  /* the frame it is about when that is one: beside a selected shape, the screen selected with it */
+  const only = useStore((s) => statusFrames(s, shown)[0])
+  const frame = several ? shown : (only ?? shown)
   /* a workspace may keep sign-off to approvers: editors see it, but cannot change it */
   const approver = useStore(canApproveOpenCanvas)
-  const group = useStatusOfFrames(groupIds)
-  const awaitingChanges = group.awaitingChanges || hasUnsavedChanges
   /* none when the selected frames differ */
-  const current = several ? statuses.find((s) => s.id === group.sharedId) : frameStatusOf(frame.approval, statuses)
+  const current = several ? statuses.find((s) => s.id === sharedId) : frameStatusOf(frame.approval, statuses)
   /* who set it, and what an edit reopened, are one frame's story */
   const reopened = !several && isReopened(frame.approval)
   const line = several ? undefined : statusLine(t, frame)
-  async function pick(id: string) {
+  function pick(id: string) {
     const status = statuses.find((s) => s.id === id)
-    if (!status) return
-    const frames = useStore.getState().canvas?.frames.filter((f) => groupIds.includes(f.id))
-    setSaving(true)
-    try {
-      await setFramesStatus(several && frames ? frames : [frame], status)
-    } finally {
-      setSaving(false)
-    }
+    if (status) void setFramesStatus(statusFrames(useStore.getState(), shown), status)
   }
   const groups = FRAME_STATUS_CATEGORIES.map((category) => ({
     category,
@@ -121,11 +106,11 @@ export function FrameApprovalControl({
       <Tooltip label={line} side="left">
         <div className="flex items-center justify-between gap-2">
           <span className="text-label text-ink-faint">{t('stage.status')}</span>
-          <Select value={current?.id ?? ''} onValueChange={(id) => void pick(id)} disabled={!approver || saving}>
+          <Select value={current?.id ?? ''} onValueChange={pick} disabled={!approver || saving}>
             <SelectTrigger
               size="sm"
               className="min-w-[150px]"
-              aria-label={several ? t('stage.setStatusOf', { count: groupIds.length }) : t('stage.status')}
+              aria-label={several ? t('stage.setStatusOf', { count }) : t('stage.status')}
               aria-busy={saving}
             >
               <SelectValue placeholder={t('inspector.mixed')} />
@@ -167,7 +152,7 @@ export function FrameApprovalControl({
         {!approver
           ? t('stage.approvalApproversOnly')
           : several
-            ? t('stage.statusOfSelection', { count: groupIds.length })
+            ? t('stage.statusOfSelection', { count })
             : reopened
               ? t('stage.approvalChanged')
               : current && t(CATEGORY_HINT[current.category])}
