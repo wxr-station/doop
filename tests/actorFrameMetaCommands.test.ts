@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { ComponentDef } from '../shared/components.ts'
+import type { CustomFont } from '../shared/fonts.ts'
 import type { FrameFields } from '../shared/frameFields.ts'
 import type { FrameMetaCommand, FrameMetaOutcome } from '../shared/frameMetaCommands.ts'
 import type { Actor, Frame } from '../shared/types.ts'
@@ -29,7 +30,9 @@ vi.mock('../server/db/persist.ts', () => ({
   deleteComponent: () => {},
   getFrameVersion: async (_frameId: string, versionId: string) => VERSIONS.get(versionId),
 }))
-vi.mock('../server/fonts.ts', () => ({ fontsForCanvas: () => [] }))
+/* the canvas's font library, filled by the test that needs one */
+const FONTS = vi.hoisted((): CustomFont[] => [])
+vi.mock('../server/fonts.ts', () => ({ fontsForCanvas: () => FONTS }))
 
 const actions = await import('../server/actions.ts')
 const { store } = await import('../server/store.ts')
@@ -480,6 +483,39 @@ describe.skipIf(!!sqliteUnavailable)('a frame command run by the server and as a
   })
 
   describe('restore-version', () => {
+    it('keeps sign-off when the version differs only by a font uploaded since', async () => {
+      const html = page('<h1 style="font-family: Later Sans">Type</h1>')
+      const { id } = actions.createFrame(canvas.id, { name: 'Faced', html }, human)!
+      const { width, height } = frameOf(id)
+      VERSIONS.set('plain', { html, width, height, savedBy: 'Ada' })
+      FONTS.push({
+        id: 'f1',
+        family: 'Later Sans',
+        weight: '400',
+        style: 'normal',
+        format: 'woff2',
+        url: '/a/later-sans.woff2',
+        fileName: 'later-sans.woff2',
+        size: 1000,
+        createdAt: 1,
+      })
+      try {
+        actions.setFrameApproval(id, true, ada)
+        actions.updateFrame(id, { html }, human)
+        const run = await bothHosts(
+          { type: 'restore-version', frameId: id, version: { html, width, height }, by: human.name },
+          { type: 'restore-version', frameId: id, versionId: 'plain', actor: human },
+        )
+        expectSameFrames(run.actor, [id])
+        expectSameHtml(run.actor, id)
+        expect(frameOf(id).html).toContain('later-sans.woff2')
+        expect(frameOf(id).approval?.status).toBe('ready_for_dev')
+      } finally {
+        FONTS.pop()
+        actions.deleteFrame(id, human)
+      }
+    })
+
     it('puts a version back, rendered from the components as they are now', async () => {
       const old = page('<main><h2>Before</h2><doop-use component="Badge" label="Old"></doop-use></main>')
       const prepared = await runCanvasWrite(canvas.id, {

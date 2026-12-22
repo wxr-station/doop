@@ -1,4 +1,5 @@
 import { withCanvasSupplies, type CanvasSupplies } from '../shared/frameCommands.ts'
+import type { DesignSources } from '../shared/frameDesign.ts'
 import type { Canvas } from '../shared/types.ts'
 import { env } from './env.ts'
 import { fontsForCanvas } from './fonts.ts'
@@ -27,4 +28,11 @@ export function canvasSupplies(canvas: Canvas): CanvasSupplies {
     fonts: fontsForCanvas(canvas),
     iconOrigin: env.BETTER_AUTH_URL,
   }
+}
+
+/** What tells this canvas's part of a frame's document from its author's: given to
+ *  `store.updateFrame` by every write whose design change sends sign-off back to review. */
+export function designSources(canvasId: string): DesignSources {
+  const canvas = store.getCanvas(canvasId)
+  return canvas ? { ...canvasSupplies(canvas), components: canvas.components ?? [] } : { components: [], fonts: [] }
 }

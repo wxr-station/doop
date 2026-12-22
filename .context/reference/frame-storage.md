@@ -114,7 +114,7 @@ page: [INDEX.md](INDEX.md).
 - Editing the source as text (`shared/htmlSlots.ts`, `shared/htmlTokens.ts`): what goes into a frame's head or
   body (the token block, font faces and web-font links, component stylesheets and head tags, an import's marker,
   policy and `<base>`, the renderer's `<base>`) is inserted at an offset, so no other byte of the source moves:
-  agents edit it by find-and-replace, a sign-off holds while its bytes do, and ids are stamped by offset.
+  agents edit it by find-and-replace, a sign-off holds while the author's bytes do, and ids are stamped by offset.
   `placeInHead(html, markup, 'start' | 'end')` and `bodySlots` find the place; `htmlTokens` reads the source as the
   browser's tokenizer splits it, so a `<head>` in a comment, a script's string or an attribute value is not one, a
   `<header>` is not a `<head>`, and a tag a stream has only half sent is never split. It reads at the speed of a
@@ -123,6 +123,22 @@ page: [INDEX.md](INDEX.md).
   goes through these; no feature searches the source for `<head` itself. Known edge: head content written after
   `</head>` is moved into the head by the parser, after an `end` insert. Tests: `htmlSlots.fast.test.ts` (each place
   checked against where parse5 puts it), `componentAttributeText.fast.test.ts`.
+- What a sign-off holds to (`shared/frameDesign.ts` `sameDesign`, asked by `isDesignChange` in
+  `shared/frameFields.ts`): a write sends an approved or implemented frame back to review when it changes the
+  frame's size or its author's part of the HTML. What Doop itself writes in is not a design change: the library's
+  `@font-face` rules, the hosted-font link, the token block, component stylesheets and head tags, and Iconify
+  hotlinks pointed at Doop's copies. So a frame saved as it stands, or restored to a version that differs only by
+  these, keeps its sign-off though the write brings in a font uploaded since. Only Doop's own form counts: a face
+  must be the library's, word for word, so an author's rule is a change even inside `<style data-doop-fonts>`, and
+  so is losing a face the library no longer has. Where both documents carry a main's stylesheet (lean storage off),
+  a difference in it is an edit. Such a write is otherwise an ordinary one: it files a version, moves the frame's
+  version and names its writer, since somebody did save the frame. The server's store is told what the canvas
+  supplies by its caller (`sources`, `designSources` in `server/canvasFaces.ts`); the shared commands read it from
+  their own store; for an actor's commit the server takes the sign-off the actor decided. Component property edits
+  always reopen. A stream is compared chunk by chunk, so a design streamed again in several chunks reopens at its
+  first. An actor leaves icon hotlinks as written, so there a hotlink and Doop's copy are two designs. Tests: `frameDesign.fast.test.ts`, `fontFrameWrites.test.ts`, the sign-off cases in
+  `actorCommands`, `actorStreamCommands` and `actorFrameMetaCommands.test.ts`, `storybookImport.test.ts` (an
+  import that adds a font writes no frame that only names it).
 - Serialized markup compared as text (`shared/attrAngles.ts`): the server serializes with parse5 8.1, which writes
   `<` and `>` in attribute values as `&lt;` and `&gt;` (the HTML Standard's serializer since 2025, and what current
   browsers send back); parse5 up to 8.0 left them as they are, and frames, component templates, kept revisions,

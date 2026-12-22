@@ -222,7 +222,7 @@ export function Inspector({
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <SlotDraftRecovery frameId={frame.id} />
         <InspectorGroup title={t('inspector.groupDevelopment')}>
-          <FrameApprovalControl key={frame.id} frame={frame} hasUnsavedChanges={saveState === 'dirty'} />
+          <FrameApprovalControl key={frame.id} frame={frame} />
         </InspectorGroup>
         {/* Reset the box drafts together so a typed value never carries over to another frame. */}
         <PropertyScrubContext.Provider key={frame.id} value={boxScrub}>

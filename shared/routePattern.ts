@@ -30,6 +30,8 @@ const ROUTES = [
   '/api/canvases/:id/actor',
   '/api/account-exists',
   '/api/admin/agent-feedback',
+  '/api/admin/agent-feedback/:id/close',
+  '/api/admin/agent-feedback/:id/reopen',
   '/api/admin/canvases',
   '/api/admin/instance-settings',
   '/api/admin/stats',

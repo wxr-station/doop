@@ -76,8 +76,9 @@ export function createToolContext(owner?: string, ownerId?: string, clientName?:
     return role ? ` with the access this task needs — this account can only ${role} on that canvas` : ''
   }
   const noCanvas = (id: string) => err(`no canvas with id ${id} accessible to this account${readOnlyNote(id)}`)
-  const noFrame = (id: string) =>
-    err(`no frame with id ${id} accessible to this account${readOnlyNote(store.getFrame(id)?.canvasId)}`)
+  const noFrameNote = (id: string) =>
+    `no frame with id ${id} accessible to this account${readOnlyNote(store.getFrame(id)?.canvasId)}`
+  const noFrame = (id: string) => err(noFrameNote(id))
 
   /* Feedback is claimed, and set_status nudged, only for agents that may
      act on it: claiming assigns a human's request to this agent, which a
@@ -148,6 +149,7 @@ export function createToolContext(owner?: string, ownerId?: string, clientName?:
     frameFor,
     noCanvas,
     noFrame,
+    noFrameNote,
     withFeedback,
     withFeedbackNotice,
     withStatusNudge,

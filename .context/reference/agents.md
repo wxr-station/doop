@@ -203,7 +203,9 @@ page: [INDEX.md](INDEX.md).
   marks the agent present and adds the feedback waiting for it; the Doop Agent counts what the call delivered
   (`arranged`, `tokenWrites`). Every other shared tool keeps a handler on each surface. For some the work differs: `reply_to_comment`
   (MCP meters an @mention of the Doop Agent; a run hands the thread back), `set_frame_approval` (the connected
-  account over MCP; the person who asked in a run, never an automation),
+  account over MCP; the person who asked in a run, never an automation; several frames of one canvas through
+  `frame_ids`, up to 50, answered frame by frame by `setStatusOfFrames` in `server/agentFrameStatus.ts`, an error
+  only when none moved),
   `report_issue`/`share_feedback` (no canvas needed over MCP), the frame versions (`list_frame_versions`,
   `restore_frame_version`: MCP names a frame and checks its canvas; a run reaches its own canvas's frames, and a
   restore is a frame change it must look at; both list through `listedFrameVersions`) and the PostHog tools (an
@@ -443,9 +445,15 @@ page: [INDEX.md](INDEX.md).
   clientInfo name per credential (a hash of the bearer) and falls back to the OAuth application's
   name. Reports go to PostHog as `agent_feedback_reported` with `kind` and share a cap of 20 an hour
   per account. Instance admins read them at `GET /api/admin/agent-feedback` (Admin → Agent
-  feedback), 50 at a time with `kind`, `q` (searched on the server, account email included) and a
-  `before=<at>:<id>` cursor for older pages. They never reach the humans on a canvas. Tests:
-  `agentFeedback.test.ts`, `agentFeedback.server.test.ts` (separate HTTP requests).
+  feedback), 50 at a time with `state` (`open` or `closed`; both when absent), `kind`, `q` (searched on the server,
+  account email included) and a `before=<at>:<id>` cursor for older pages; `counts` is by state and kind for
+  the search. A report is open while its `closed_at` is null (migration 0091). An instance admin closes it with
+  `POST …/:id/close` (`reason`: `fixed`, `already_fixed`, `not_a_bug`, `wont_do`; an optional `note` of up to
+  500 characters), which keeps who and when; a second close is a 409 and changes nothing. `POST …/:id/reopen`
+  clears all of it, given the `closedAt` the admin saw: a newer closing is a 409 and stays. The page starts on the open reports and the rail counts only those. Agents cannot close
+  reports and nothing deletes them. Reports never reach the humans on a canvas. Tests:
+  `agentFeedback.test.ts`, `agentFeedback.server.test.ts` (separate HTTP requests),
+  `agentFeedbackClosingMigration.fast.test.ts`, `adminAgentFeedback.test.tsx` (the page).
 - Outbound webhooks (`shared/webhooks.ts`, `server/webhooks.ts`, `server/webhookRoutes.ts`,
   `src/components/Webhooks.tsx`): a person registers URLs in Settings → Webhooks and Doop POSTs
   signed canvas events there, for every canvas they durably reach. Agents make them over MCP too

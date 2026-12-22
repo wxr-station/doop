@@ -296,6 +296,22 @@ describe.skipIf(!!sqliteUnavailable)('a stream command run by the server and as 
     expect(frameOf(id).html.split('data-doop-fonts')).toHaveLength(2)
   })
 
+  it('keeps sign-off when a stream leaves the design as it was, with a font uploaded since', async () => {
+    const html = '<!doctype html><html><head></head><body style="font-family: Later Sans"><p>Old</p></body></html>'
+    const id = newFrame('Signed off', html)
+    actions.setFrameApproval(id, true, { id: 'ada', name: 'Ada' })
+    FONTS.push({ ...FONTS[0]!, id: 'f2', family: 'Later Sans', url: '/a/later-sans.woff2' })
+    try {
+      expectSameFrame(await chunk(id, html, { start: true, done: true }), id)
+      expect(frameOf(id).html).toContain('later-sans.woff2')
+      expect(frameOf(id).approval?.status).toBe('ready_for_dev')
+      expectSameFrame(await chunk(id, html.replace('Old', 'New'), { start: true, done: true }), id)
+      expect(frameOf(id).approval?.status).toBe('needs_review')
+    } finally {
+      FONTS.pop()
+    }
+  })
+
   it('appends to a frame no stream is open into, joined to what it holds', async () => {
     const id = newFrame('Appended')
     expectSameFrame(await chunk(id, '<p>more</p>'), id)

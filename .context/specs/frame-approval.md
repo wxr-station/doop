@@ -39,8 +39,8 @@ Agent guidance says to re-read before implementation and treat only `ready_for_d
 as current approval. This feature exposes human sign-off; it does not queue or start
 implementation jobs.
 
-Agents set approval only when a person asks: MCP `set_frame_approval` (`frame_id`,
-`status: ready_for_dev | draft`) and the resident tool of the same name both run `actions.agentSetFrameApproval`.
+Agents set approval only when a person asks: MCP `set_frame_approval` (`frame_id`, or `frame_ids`
+for several of one canvas, `status: ready_for_dev | draft`) and the resident tool of the same name both run `actions.agentSetFrameApproval`.
 The approval stays the person's (`approvedBy` / `approvedByUserId`: the MCP connection's
 account, or the resident run's requester, who must be able to edit the canvas) and records
 the agent as `approvedVia`, shown in the tooltip as "Approved by Alex via Claude Code".
