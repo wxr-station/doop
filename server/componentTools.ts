@@ -86,6 +86,8 @@ const renderedSchema = z
       .describe('The class prefix, e.g. "ui-": what follows it names the component'),
     props: z
       .record(z.string().regex(MARKER_NAME).max(100), z.string().max(100))
+      /* names are checked here; agents are sent the schema without the rule (shared/schemaFields.ts) */
+      .meta({ propertyNames: undefined })
       .optional()
       .describe('Root attribute → prop, e.g. {"data-variant": "variant", "aria-pressed": "pressed"}'),
   })

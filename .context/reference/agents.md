@@ -445,9 +445,15 @@ page: [INDEX.md](INDEX.md).
   clientInfo name per credential (a hash of the bearer) and falls back to the OAuth application's
   name. Reports go to PostHog as `agent_feedback_reported` with `kind` and share a cap of 20 an hour
   per account. Instance admins read them at `GET /api/admin/agent-feedback` (Admin → Agent
-  feedback), 50 at a time with `kind`, `q` (searched on the server, account email included) and a
-  `before=<at>:<id>` cursor for older pages. They never reach the humans on a canvas. Tests:
-  `agentFeedback.test.ts`, `agentFeedback.server.test.ts` (separate HTTP requests).
+  feedback), 50 at a time with `state` (`open` or `closed`; both when absent), `kind`, `q` (searched on the server,
+  account email included) and a `before=<at>:<id>` cursor for older pages; `counts` is by state and kind for
+  the search. A report is open while its `closed_at` is null (migration 0091). An instance admin closes it with
+  `POST …/:id/close` (`reason`: `fixed`, `already_fixed`, `not_a_bug`, `wont_do`; an optional `note` of up to
+  500 characters), which keeps who and when; a second close is a 409 and changes nothing. `POST …/:id/reopen`
+  clears all of it, given the `closedAt` the admin saw: a newer closing is a 409 and stays. The page starts on the open reports and the rail counts only those. Agents cannot close
+  reports and nothing deletes them. Reports never reach the humans on a canvas. Tests:
+  `agentFeedback.test.ts`, `agentFeedback.server.test.ts` (separate HTTP requests),
+  `agentFeedbackClosingMigration.fast.test.ts`, `adminAgentFeedback.test.tsx` (the page).
 - Outbound webhooks (`shared/webhooks.ts`, `server/webhooks.ts`, `server/webhookRoutes.ts`,
   `src/components/Webhooks.tsx`): a person registers URLs in Settings → Webhooks and Doop POSTs
   signed canvas events there, for every canvas they durably reach. Agents make them over MCP too

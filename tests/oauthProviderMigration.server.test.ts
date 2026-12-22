@@ -28,8 +28,8 @@ const NEW_TABLES = [
 
 /* What the migrations after 0074 made. Taking 0074 back takes them back too (the server
    applies every migration newer than the journal's last row), so each must be undone here:
-   a migration added after 0074 that creates a table or an index on an older table lists it. */
-const LATER_TABLES = ['actor_ticket_holders', 'cli_agent_preferences', 'property_edits']
+   a migration added after 0074 that creates a table or an index on an older table lists it, and beforeAll drops its new columns. */
+const LATER_TABLES = ['actor_ticket_holders', 'agent_team_settings', 'cli_agent_preferences', 'property_edits']
 const LATER_INDEXES = ['canvases_owner_idx', 'canvases_workspace_idx', 'canvases_link_access_idx']
 
 const HOUR = 60 * 60 * 1000
@@ -59,6 +59,10 @@ beforeAll(async () => {
     await pg.exec('ALTER TABLE "components" DROP COLUMN "community_origin"')
     await pg.exec('ALTER TABLE "comments" DROP COLUMN "author_kind", DROP COLUMN "edited_at"')
     await pg.exec('ALTER TABLE "canvases" DROP COLUMN "decision_capture_enabled", DROP COLUMN "pending_actor_revoke"')
+    await pg.exec('ALTER TABLE "custom_agents" DROP COLUMN "external", DROP COLUMN "icon"')
+    await pg.exec(
+      'ALTER TABLE "agent_feedback" DROP COLUMN "closed_at", DROP COLUMN "closed_reason", DROP COLUMN "closed_note", DROP COLUMN "closed_by"',
+    )
     for (const index of LATER_INDEXES) await pg.exec(`DROP INDEX "${index}"`)
     await pg.query('DELETE FROM drizzle.__drizzle_migrations WHERE created_at >= $1', [OAUTH_PROVIDER_MIGRATION.when])
     const application = `INSERT INTO oauth_application (id, name, client_id, client_secret, redirect_urls, type, user_id) VALUES ($1, $2, $3, $4, $5, $6, $7)`
