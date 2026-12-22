@@ -113,6 +113,50 @@ export function withFontFaces(html: string, library: readonly CustomFont[]): str
   return placeInHead(html, tag)
 }
 
+/* a rule as `fontFaceRule` writes it, and nothing else */
+const FACE_RULE =
+  /^@font-face\{font-family:("(?:[^"\\]|\\.)*");src:url\("(?:[^"\\]|\\.)*"\) format\("[\w-]+"\);font-weight:([\w .]+);font-style:(\w+);font-display:swap\}$/
+
+/** The face a generated rule declares: its family, weight and style, or undefined for any other CSS. */
+function faceKey(rule: string): string | undefined {
+  const match = FACE_RULE.exec(rule)
+  return match ? `${match[1]!.toLowerCase()} ${match[2]} ${match[3]}` : undefined
+}
+
+/** The HTML without the rules `withFontFaces` wrote, and those rules by the face each declares
+ *  (of two for one face, the last, as CSS has it). Anything else in the managed block is the
+ *  author's and stays, in its block. */
+export function splitLibraryFaces(html: string): { design: string; faces: ReadonlyMap<string, string> } {
+  const faces = new Map<string, string>()
+  const block = BLOCK_RE.exec(html)
+  if (!block) return { design: html, faces }
+  const kept: string[] = []
+  for (const line of block[1]!.split('\n')) {
+    const rule = line.trim()
+    const key = faceKey(rule)
+    if (key) faces.set(key, rule)
+    else if (rule) kept.push(line)
+  }
+  const open = block[0].slice(0, block[0].indexOf('>') + 1)
+  /* a browser writes the bare attribute as `=""` */
+  const managed = open.replace('=""', '') === `<style ${DOOP_ATTR.fonts}>`
+  const left = kept.length || !managed ? `${open}${kept.join('\n')}</style>` : ''
+  return { design: html.slice(0, block.index) + left + html.slice(block.index + block[0].length), faces }
+}
+
+/** Whether going from the faces `was` to `now` is only the library's doing: each face is as it
+ *  was or as the library has it, and one that went is still the library's to give. */
+export function sameLibraryFaces(
+  now: ReadonlyMap<string, string>,
+  was: ReadonlyMap<string, string>,
+  library: readonly CustomFont[],
+): boolean {
+  const supplied = new Map(library.map(fontFaceRule).map((rule) => [faceKey(rule), rule]))
+  for (const [key, rule] of now) if (rule !== was.get(key) && rule !== supplied.get(key)) return false
+  for (const key of was.keys()) if (!now.has(key) && !supplied.has(key)) return false
+  return true
+}
+
 /** How two spellings of a family compare: CSS matches names case-insensitively. */
 export function familyKey(family: string): string {
   return family.trim().toLowerCase()

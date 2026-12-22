@@ -67,10 +67,25 @@ vi.mock('../server/storybook/sources.ts', () => {
 })
 
 const assetUpload = vi.hoisted(() => vi.fn(async () => ({ id: 'pic1', ext: 'png', mime: 'image/png', size: 3 })))
-const fonts = vi.hoisted(() => ({ added: [] as string[] }))
+const fonts = vi.hoisted(() => ({ added: [] as string[], library: [] as CustomFont[] }))
+vi.mock('../server/fonts.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../server/fonts.ts')>()),
+  fontsForCanvas: () => fonts.library,
+}))
 vi.mock('../server/canvasFontUpload.ts', () => ({
   addCanvasFont: async (_canvasId: string, _user: unknown, buf: Buffer, fileName: string) => {
     fonts.added.push(`${fileName}:${buf.length}`)
+    fonts.library.push({
+      id: 'f1',
+      family: 'Brand Sans',
+      weight: '400',
+      style: 'normal',
+      format: 'woff2',
+      url: 'https://doop.test/a/brand.woff2',
+      fileName,
+      size: buf.length,
+      createdAt: 1,
+    })
     /* the file says its family is "Brand Sans", the stylesheet named it "Brand Sans Variable" */
     return { family: 'Brand Sans', weight: '400', style: 'normal' }
   },
@@ -80,10 +95,12 @@ vi.mock('../server/assets.ts', async (importOriginal) => ({
   createAsset: assetUpload,
 }))
 
+import * as actions from '../server/actions.ts'
 import { buildMcpServer } from '../server/mcp.ts'
 import { store } from '../server/store.ts'
 import * as propagation from '../server/propagation.ts'
 import { findComponent } from '../server/componentActions.ts'
+import type { CustomFont } from '../shared/fonts.ts'
 import type { ComponentCapture } from '../shared/storybookAcquire.ts'
 
 let OWNER = ''
@@ -155,6 +172,7 @@ beforeEach(async () => {
   for (const c of [...store.canvases.values()]) store.canvases.delete(c.id)
   sources.clear()
   fonts.added = []
+  fonts.library = []
   assetUpload.mockClear()
   const server = buildMcpServer('Owner', OWNER)
   client = new Client({ name: 'storybook-test', version: '1.0.0' })
@@ -207,6 +225,22 @@ describe('importing a Storybook from captures', () => {
     const source = [...sources.values()][0]!
     expect(source.url).toBe('http://localhost:6006/')
     expect(source.tokens).toEqual(expect.arrayContaining(['--primary', '--border']))
+  })
+
+  it('leaves a signed-off frame that uses none of it alone, though it names the font the import adds', async () => {
+    const canvas = store.createCanvas('Kit', OWNER)
+    const human = { name: 'Owner', kind: 'user', color: '#2743ee' } as const
+    const html =
+      '<html><head></head><body style="font-family: Brand Sans; color: var(--primary)"><h1>Hi</h1></body></html>'
+    const { id } = actions.createFrame(canvas.id, { name: 'Screen', html }, human)!
+    actions.setFrameApproval(id, true, { id: OWNER, name: 'Owner' })
+    const before = { ...store.getFrame(id)! }
+    const url = 'http://localhost:6006/'
+    await call('import_storybook', { canvas_id: canvas.id, url, captures: [capture()] })
+    await call('import_storybook', { canvas_id: canvas.id, url, captures: [capture('oklch(0.4 0.1 250)')] })
+    expect(fonts.library).toHaveLength(1)
+    expect(store.getFrame(id)!.approval).toEqual(before.approval)
+    expect(store.getFrame(id)!.updatedBy).toBe(before.updatedBy)
   })
 
   it('syncs: unchanged is left alone, a changed theme updates its tokens and the component', async () => {

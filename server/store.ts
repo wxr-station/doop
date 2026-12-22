@@ -56,6 +56,8 @@ import { WORKER_THRESHOLD } from './frameThread.ts'
 import { needsWaking, wakeFrame, readsKeptRevisions, type ReadIds, type WakeReport } from './frameRest.ts'
 import { forgetCounts } from './componentUsage.ts'
 import type { DesignToken } from '../shared/designTokens.ts'
+import type { DesignSources } from '../shared/frameDesign.ts'
+import { isApproved } from '../shared/frameStatuses.ts'
 import type { Canvas, CanvasGuide, CanvasPageInfo, CommunityCategory, Frame, GuidelineDoc } from '../shared/types.ts'
 
 export type { HoldScope } from './canvasLifecycle.ts'
@@ -2332,6 +2334,9 @@ class Store {
       /** the html change only marks elements up (a `data-doop-id` stamp):
        *  nothing a reviewer signed off on moved, so sign-off stands */
       annotation?: boolean
+      /** What the canvas supplies to its frames, asked for when a signed-off frame gets other
+       *  HTML: a difference it accounts for is no design change (shared/frameDesign.ts) */
+      sources?: () => DesignSources
       /** Take the committed stamp. A server property edit also stored the complete row. */
       adopted?: { updatedAt: number; stored?: boolean }
     } = {},
@@ -2343,7 +2348,9 @@ class Store {
       !canvasPages(this.canvases.get(frame.canvasId)!).some((p) => p.id === patch.pageId)
     )
       return undefined
-    const designChanged = !opts.annotation && isDesignChange(patch, frame)
+    /* an actor's commit carries the sign-off the actor decided, in the patch when it moved */
+    const decided = opts.annotation || (opts.adopted && !opts.adopted.stored)
+    const designChanged = !decided && isApproved(frame.approval) && isDesignChange(patch, frame, opts.sources)
     const c = this.canvases.get(frame.canvasId)!
     requireBoundary('store.updateFrame')
     checkPropertyCommit(frame.canvasId)
