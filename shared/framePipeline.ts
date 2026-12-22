@@ -237,7 +237,9 @@ function prepareMains(
       continue
     }
     const variants = def.props.filter((prop) => prop.type === 'enum').map((prop) => `data-${prop.name}`)
-    const extracted = extractComponentCss(sheet(), found.el, id, variants, sources().get(id))
+    const extracted = extractComponentCss(sheet(), found.el, id, variants, sources().get(id), (nested) =>
+      store.components().find((candidate) => candidate.id === nested),
+    )
     const css = hosted(extracted.css)
     const rawCss = hosted(extracted.rawCss)
     const head = headTags()

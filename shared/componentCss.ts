@@ -7,7 +7,8 @@ import { Input, type AtRule, type ChildNode, type Node, type Root, type Rule } f
 import tokenizer from 'postcss/lib/tokenize'
 import safeParse from 'postcss-safe-parser'
 import selectorParser, { type Node as SelectorNode } from 'postcss-selector-parser'
-import { parseHtml as parse } from './componentEngine.ts'
+import { parseHtml as parse, parseTemplateRoot, partsOf } from './componentEngine.ts'
+import type { ComponentDef } from './components.ts'
 import { elementIs } from './parse5Select.ts'
 import { DOOP_ATTR } from './doopAttrs.ts'
 
@@ -471,12 +472,15 @@ function withoutTheme(compound: string): string {
 const LEAD_COMPOUND =
   /^(\*|[a-zA-Z][\w-]*)?((?:[.#](?:[\w\u0080-\uffff-]|\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n0-9a-fA-F]))+|\[[^\]]*\])*)/
 
-/** A selector scoped to the instance root: at or below it, its pseudo-classes left in place. */
-function scopeSelector(selector: string, scope: string, prefix = ''): string {
+/** A selector scoped to the instance root: at or below it, its pseudo-classes left in place, and
+ *  past the elements `except` selects. */
+function scopeSelector(selector: string, scope: string, prefix = '', except = ''): string {
   const where = `:where(${scope})`
   const lead = LEAD_COMPOUND.exec(selector)?.[0] ?? ''
+  const rest = selector.slice(lead.length)
   const before = prefix ? `${prefix} ` : ''
-  return `${before}${where} ${selector}, ${before}${lead}${where}${selector.slice(lead.length)}`
+  const not = except && `:not(:where(${except}))`
+  return `${before}${where} ${lead}${not}${rest}, ${before}${lead}${where}${rest}`
 }
 
 function isDocumentSelector(selector: string): boolean {
@@ -538,6 +542,110 @@ function mainTokens(root: Element, variantAttrs: string[]): SubtreeTokens {
   const tokens = tokensOf(root, isInstanceRoot)
   for (const name of variantAttrs) tokens.own.attrs.add(name)
   return { ...tokens, ancestors: ancestorsOf(root) }
+}
+
+/** What the CSS of a main needs to know of a component nested in it. */
+export type NestedDef = Pick<ComponentDef, 'template' | 'rawCss'>
+
+/** An element of the main that a nested component's own template draws. */
+interface NestedElement {
+  /** as that template has it: a class the main gave the instance is the main's to style */
+  tokens: Tokens
+  /** the component drawing it, by id */
+  id: string
+  def: NestedDef
+  isRoot: boolean
+  /** its part key: the drawing component's, or for an instance's root its owner's */
+  part: string | undefined
+}
+
+const valueOf = (el: Element, name: string) => el.attrs.find((attr) => attr.name === name)?.value
+
+/** The elements nested components draw from their templates. Slot content and rewritten children are
+ *  left out: they carry no key of the template's, and are whoever wrote them's to style. */
+function nestedElements(root: Element, nestedDef: (id: string) => NestedDef | undefined): NestedElement[] {
+  interface Host {
+    id: string
+    def: NestedDef
+    keys: ReadonlySet<string>
+    rootClasses: ReadonlySet<string>
+  }
+  const known = new Map<string, Host | undefined>()
+  const hostOf = (id: string) => {
+    if (known.has(id)) return known.get(id)
+    const def = nestedDef(id)
+    const templateRoot = def && parseTemplateRoot(def.template)
+    const rootTokens = noTokens()
+    if (templateRoot) addTokens(templateRoot, rootTokens)
+    const host = def &&
+      templateRoot && { id, def, keys: new Set(partsOf(def.template).keys()), rootClasses: rootTokens.classes }
+    known.set(id, host)
+    return host
+  }
+  const found: NestedElement[] = []
+  const stack: { el: Element; host: Host | undefined }[] = [{ el: root, host: undefined }]
+  for (let next = stack.pop(); next; next = stack.pop()) {
+    const { el } = next
+    const id = el === root ? undefined : valueOf(el, DOOP_ATTR.instance)
+    const host = id === undefined ? next.host : isInstanceRoot(el) ? hostOf(id) : undefined
+    const part = valueOf(el, DOOP_ATTR.part)
+    const isRoot = id !== undefined
+    if (host && (isRoot || (part !== undefined && host.keys.has(part)))) {
+      const tokens = noTokens()
+      addTokens(el, tokens)
+      if (isRoot) tokens.classes = new Set([...tokens.classes].filter((name) => host.rootClasses.has(name)))
+      found.push({ tokens, id: host.id, def: host.def, isRoot, part })
+    }
+    for (const child of el.childNodes) if ('tagName' in child) stack.push({ el: child, host })
+  }
+  return found
+}
+
+/** The rule a selector stands for, with the groups (`@media …`) it is under. */
+const ruleKey = (groups: readonly string[], selector: string) => [...groups, selector].join('\u0000')
+
+function ruleKeysOf(nodes: CssNode[], groups: readonly string[] = []): string[] {
+  return nodes.flatMap((node) => {
+    if (node.kind === 'group') return ruleKeysOf(node.nodes, [...groups, node.prelude])
+    return node.kind === 'rule' ? selectorsOf(node.selector).map((selector) => ruleKey(groups, selector)) : []
+  })
+}
+
+/* a definition is replaced, never changed in place, so the object stands for its rules */
+const ruleKeys = new WeakMap<NestedDef, ReadonlySet<string>>()
+
+function holdsRule(def: NestedDef, key: string): boolean {
+  let keys = ruleKeys.get(def)
+  if (!keys) ruleKeys.set(def, (keys = new Set(ruleKeysOf(parseCss(def.rawCss)))))
+  return keys.has(key)
+}
+
+/**
+ * The nested elements a rule of the main leaves alone, as a selector list, '' for none. A main's
+ * stylesheet comes after those of the components in it (shared/frameCompose.ts `componentClosure`)
+ * and weighs the same, so its `.hidden`, there for an element of its own, would undo the
+ * `md:flex` of a nested `hidden md:flex`. Where the nested component has the very rule, its own
+ * copy styles its own elements. Only a bare selector: one reaching in through the main's elements
+ * (`.plan .btn`) means what it holds.
+ */
+function leftToNested(selector: string, groups: readonly string[], scope: string, nested: NestedElement[]): string {
+  const compounds = compoundsOf(selector)
+  if (compounds.length !== 1) return ''
+  const { wanted } = compounds[0]!
+  const key = ruleKey(groups, selector)
+  const roots = new Set<string>()
+  const inner = new Map<string, Set<string>>()
+  for (const { tokens, id, def, isRoot, part } of nested) {
+    if (!compoundMatches(wanted, tokens) || !holdsRule(def, key)) continue
+    const instance = `[${DOOP_ATTR.instance}="${id}"]`
+    if (isRoot) {
+      roots.add(
+        `${scope} ${instance}${part === undefined ? `:not([${DOOP_ATTR.part}])` : `[${DOOP_ATTR.part}="${part}"]`}`,
+      )
+    } else inner.set(instance, (inner.get(instance) ?? new Set()).add(`[${DOOP_ATTR.part}="${part}"]`))
+  }
+  const parts = [...inner].map(([instance, keys]) => `${scope} ${instance} :is(${[...keys].sort().join(', ')})`)
+  return [...roots, ...parts].sort().join(', ')
 }
 
 /** Each element the main sits in, nearest first: what an ancestor compound may name. */
@@ -666,16 +774,20 @@ export interface ExtractedCss {
 /** `variantAttrs` are attributes instances wear and the main need not: `data-<enum prop>` on the root.
  *  `sheet` is the frame's own CSS (`frameStylesheets`, no component's source block in it): its rules are
  *  taken when their selectors name something in the main. `own` is the CSS written for this component
- *  (its `data-doop-component-source` block): every rule of it is the component's, whatever it names. */
+ *  (its `data-doop-component-source` block): every rule of it is the component's, whatever it names.
+ *  `nestedDef` finds the components nested in the main, whose own elements keep their own rules
+ *  (`leftToNested`). */
 export function extractComponentCss(
   sheet: string,
   root: Element,
   componentId: string,
   variantAttrs: string[] = [],
   own?: string,
+  nestedDef: (id: string) => NestedDef | undefined = () => undefined,
 ): ExtractedCss {
   const scope = `[${DOOP_ATTR.instance}="${componentId}"]`
   const tokens = mainTokens(root, variantAttrs)
+  const nested = nestedElements(root, nestedDef)
   const pageNodes = parseCss(sheet)
   const ownNodes = own === undefined ? [] : parseCss(own)
   /* document rules, @keyframes and @font-face are read from both */
@@ -699,10 +811,15 @@ export function extractComponentCss(
      and scoped by its subject, so it reaches nothing outside the instances; but only when it is
      anchored to the component: a page's rule pasted along (.hero h1), a typo or a rule for a
      nested component alone (.btn .label) is left out, as before */
-  const keptRules = (list: CssNode[], write: (relevant: Kept) => string, trusted: boolean): string[] =>
+  const keptRules = (
+    list: CssNode[],
+    write: (relevant: Kept, groups: readonly string[]) => string,
+    trusted: boolean,
+    groups: readonly string[] = [],
+  ): string[] =>
     list.flatMap((node) => {
       if (node.kind === 'group') {
-        const inner = keptRules(node.nodes, write, trusted)
+        const inner = keptRules(node.nodes, write, trusted, [...groups, node.prelude])
         return inner.length ? [`${node.prelude} {\n${inner.join('\n')}\n}`] : []
       }
       if (node.kind === 'atomic') return []
@@ -713,12 +830,14 @@ export function extractComponentCss(
           (trusted && anchored(selector, tokens.own, root.tagName)
             ? { selector: selector.trim(), prefix: '', subject: true }
             : null)
-        return relevant ? [write(relevant)] : []
+        return relevant ? [write(relevant, groups)] : []
       })
       return selectors.length ? [`${selectors.join(', ')} {${node.body}}`] : []
     })
-  const scoped = (kept: Kept) =>
-    kept.subject ? scopeSubject(kept.selector, scope) : scopeSelector(kept.selector, scope, kept.prefix)
+  const scoped = (kept: Kept, groups: readonly string[]) =>
+    kept.subject
+      ? scopeSubject(kept.selector, scope)
+      : scopeSelector(kept.selector, scope, kept.prefix, leftToNested(kept.selector, groups, scope, nested))
   const raw = ({ selector, prefix }: Kept) => (prefix ? `${prefix} ${selector}` : selector)
   /* the page's rules first, then the component's own: the order they cascade in on the main's frame.
      A component made from a page and later given css can hold a rule twice: kept once */

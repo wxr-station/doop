@@ -115,6 +115,13 @@ page: [INDEX.md](INDEX.md).
   its subject, when it is anchored to the component (a state, a script-added element), and left out
   as `css_not_kept` when not (`extractComponentCss`'s `own`, `sortUnmatched`, #517). Tests: `componentCssEscapes.fast.test.ts`,
   the state and script-added cases in `componentTools.chrome.test.ts`.
+- A component's stylesheet comes after those of the components nested in it and weighs the same, so its rule for a
+  part it holds wins. A bare rule it has for an element of its own (`.hidden`) skips the elements a nested
+  component draws from its template when that component has the same rule under the same groups
+  (`leftToNested` in `shared/componentCss.ts`), so a nested `hidden md:flex` stays responsive. Slot content, a part
+  drawn as captured and a class given to the instance are still styled. It is worked out when the outer
+  main is saved: one saved before the nested component had the rule skips nothing until its next save. Tests:
+  `nestedComponentStyles.browser.test.ts`.
 - Rewriting a main (`update_component` html, `updateComponentIn`): `alignParts` carries old part keys
   onto the new markup where tag and place line up, then `carryBindings` gives an element that took an
   old key and has no `data-doop-prop` of its own the old element's bindings back (create's inferred
