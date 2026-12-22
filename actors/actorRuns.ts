@@ -23,7 +23,7 @@ import type { ActorFrame, DryRunAnswer, Json, RunEffects, RunFrameEffect, RunRes
  * created, changed or deleted with its fields before and after, whether its stored HTML changed
  * and, where a version is filed, the stored HTML it replaced (`replaced`, while the answer has
  * room: everything an answer carries counts, the answer itself first), the frames whose design
- * changed (their sign-off is withdrawn), and the activity lines the command's own code said.
+ * changed (what became of their sign-off is in their fields), and the activity lines the command's own code said.
  *
  * A stream's chunk files no version, as on the server: the version is the design the stream
  * replaced, filed when the stream closes (a `done` chunk, a settle or a close, whether or not

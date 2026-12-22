@@ -17,6 +17,7 @@ import {
   type FrameFields,
   type PlacedFrame,
 } from './frameFields.ts'
+import type { DesignSources } from './frameDesign.ts'
 import { restingHtml } from './frameRest.ts'
 import { newInlineData, type Existing, type InlineData, type Surface } from './inlineData.ts'
 import type { Frame } from './types.ts'
@@ -60,6 +61,11 @@ export function withCanvasSupplies(html: string, supplies: CanvasSupplies): stri
   const withTokens = withTokenBlock(html, supplies.tokens, supplies.themes)
   const supplied = withWebFontLinks(withFontFaces(withTokens, supplies.fonts), supplies.fonts)
   return supplies.iconOrigin ? hostIconLinks(supplied, supplies.iconOrigin) : supplied
+}
+
+/** What tells the canvas's part of a document from its author's (shared/frameDesign.ts). */
+export function designSources(store: Pick<FrameCommandStore, 'components' | 'supplies'>): DesignSources {
+  return { ...store.supplies(), components: store.components() }
 }
 
 /** A document composed with the stylesheets of the components it uses and what the canvas
@@ -370,8 +376,8 @@ export function matchFrameEdit(forms: FrameForms, find: string, replace: string,
 }
 
 /** A frame's fields and HTML written as given (store.updateFrame on the server): its HTML
- *  through the pipeline, sign-off sent back to review by a design change, and a version past
- *  the one it had. A move to a page the canvas does not have writes nothing (`missing`), as
+ *  through the pipeline, sign-off sent back to review by a design change (which what the
+ *  canvas supplies is not, shared/frameDesign.ts), and a version past the one it had. A move to a page the canvas does not have writes nothing (`missing`), as
  *  the server's store refuses it, after the HTML was prepared, as there. `repair: false`: the
  *  HTML is a document the canvas held before (a restored version), prepared as it is, not
  *  decoded as escaped markup an agent sent. Every frame command that writes a frame's fields
@@ -399,6 +405,7 @@ export function applyWrite(
   const designChanged = isDesignChange(
     { html: written?.html, width: fields.width, height: fields.height },
     { ...held.before, html: held.html },
+    designSources(store),
   )
   const next = fieldsAfter(store, held.before, fields, by, now, designChanged)
   store.updateFrame(next, written && { html: written.html, stored: written.stored })
@@ -426,7 +433,7 @@ function closeOpenStream(
 ): { before: FrameFields; html: string; stored?: string } {
   const closing = store.closeStream?.(before.id, html)
   if (!closing) return { before, html }
-  const designChanged = isDesignChange({ html: closing.html }, { ...before, html })
+  const designChanged = isDesignChange({ html: closing.html }, { ...before, html }, designSources(store))
   const next = fieldsAfter(store, before, {}, closing.by, now, designChanged)
   const stored = store.compactFrames ? restingHtml(closing.html, store.components()) : closing.html
   store.updateFrame(next, { html: closing.html, stored })

@@ -2281,7 +2281,7 @@ export type RunFrameEffect = {
  *  Decisions: best effort, in Postgres). */
 export type RunEffects = {
   frames: RunFrameEffect[]
-  /** frames whose HTML or size changed: the server withdraws their sign-off */
+  /** frames whose HTML or size changed. Their sign-off, reopened or not, is in their fields */
   designChanged: string[]
   /** lines for the activity feed the command's own code said (a component made, …) */
   activity: string[]

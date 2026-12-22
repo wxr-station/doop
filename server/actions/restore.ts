@@ -1,5 +1,6 @@
 import { atomic } from '../journal.ts'
 import { store } from '../store.ts'
+import { designSources } from '../canvasFaces.ts'
 import * as persist from '../db/persist.ts'
 import { htmlLoaded } from '../frameHtml.ts'
 import type { Actor, Frame } from '../../shared/types.ts'
@@ -84,7 +85,7 @@ function restoreVersionNow(
   finishReveal(frameId)
   const prior = priorState(before)
   const patch = { html: prepared.html, width: version.width, height: version.height }
-  const frame = store.updateFrame(frameId, patch, actor.name)
+  const frame = store.updateFrame(frameId, patch, actor.name, { sources: () => designSources(before.canvasId) })
   if (!frame) return undefined
   noteHtmlChange(prior, actor, 'replace')
   broadcast(frame.canvasId, { type: 'frame:updated', frame, actor })

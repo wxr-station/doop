@@ -1,6 +1,8 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Actor } from '../shared/types'
 import type { CustomFont } from '../shared/fonts'
+
+const versions = vi.hoisted(() => new Map<string, { id: string }>())
 
 /* Frame writes mirror into Postgres and broadcast; only the saved HTML
    matters here. The idle sweep runs on the test clock. */
@@ -18,6 +20,8 @@ vi.mock('../server/db/persist.ts', () => ({
   saveCanvas: () => {},
   refreshAssetRefs: () => {},
   saveFrame: () => {},
+  saveFrameVersion: (version: { id: string }) => void versions.set(version.id, version),
+  getFrameVersion: async (_frameId: string, id: string) => versions.get(id),
 }))
 
 const BRAND: CustomFont = {
@@ -31,13 +35,17 @@ const BRAND: CustomFont = {
   size: 1,
   createdAt: 1,
 }
-vi.mock('../server/fonts.ts', () => ({ fontsForCanvas: () => [BRAND] }))
+/* uploaded in the course of a test */
+const LATER: CustomFont = { ...BRAND, id: 'f2', family: 'Later Sans', url: 'https://doop.test/a/later.woff2' }
+const library = [BRAND]
+vi.mock('../server/fonts.ts', () => ({ fontsForCanvas: () => library }))
 
 vi.useFakeTimers({ now: 1_000_000 })
 const actions = await import('../server/actions.ts')
 const { store } = await import('../server/store.ts')
 /* idle streams settle through the canvas write entry, as the server wires it at boot */
-;(await import('../server/canvasWrites.ts')).wireCanvasWrites()
+const { runCanvasWrite, wireCanvasWrites } = await import('../server/canvasWrites.ts')
+wireCanvasWrites()
 actions.startFramePlayback()
 
 /**
@@ -152,5 +160,89 @@ describe('library faces on frame writes', () => {
     expect(last.html).not.toContain('<script>')
     /* the store keeps what the agent actually sent */
     expect(store.getFrame(frame.id)!.html).toContain('<script>')
+  })
+})
+
+/* A font joins the library after a frame naming it was signed off: the frame's next write brings
+   the faces in, whoever makes it, and nobody has changed the design. */
+describe('sign-off, when a write brings in a font uploaded since', () => {
+  const human: Actor = { name: 'Kevin', kind: 'user', color: '#2743ee' }
+  const SCREEN = `<!doctype html><html><head></head><body><h1 style="font-family:'Later Sans'">Hi</h1></body></html>`
+  afterEach(() => void library.splice(1))
+
+  function signedOff() {
+    const canvasId = store.createCanvas('sign-off', 'kevin').id
+    const { id } = actions.createFrame(canvasId, { name: 'Hero', html: SCREEN }, human)!
+    actions.setFrameApproval(id, true, { id: 'kevin', name: 'Kevin' })
+    library.push(LATER)
+    const frame = () => store.getFrame(id)!
+    /* what PATCH /api/frames/:id runs: every save of a person's browser, and a script's */
+    const save = (patch: { html?: string; width?: number }) =>
+      runCanvasWrite(canvasId, { type: 'write-frame', frameId: id, patch, actor: human })
+    return { canvasId, id, frame, save }
+  }
+
+  it('stands when a person saves the frame as it is', async () => {
+    const { frame, save } = signedOff()
+    await save({ html: frame().html })
+    expect(frame().html).toContain(LATER.url)
+    expect(frame().approval).toMatchObject({ status: 'ready_for_dev' })
+    expect(frame().approval?.reopened).toBeUndefined()
+  })
+
+  it('stands when an agent’s edit changes nothing else, or it streams the same design whole', async () => {
+    const { canvasId, id, frame } = signedOff()
+    const edit = {
+      type: 'edit-frame-html',
+      frameId: id,
+      find: 'Hi',
+      replace: 'Hi',
+      actor: agent,
+      inline: 'mcp',
+    } as const
+    await runCanvasWrite(canvasId, edit)
+    expect(frame().html).toContain(LATER.url)
+    expect(frame().approval?.status).toBe('ready_for_dev')
+    actions.appendFrameHtml(id, SCREEN, agent, { start: true, done: true })
+    expect(frame().approval?.status).toBe('ready_for_dev')
+  })
+
+  it('goes back to review for an edit or a new size that arrives with the font', async () => {
+    const edited = signedOff()
+    await edited.save({ html: SCREEN.replace('Hi', 'Hello') })
+    expect(edited.frame().html).toContain(LATER.url)
+    expect(edited.frame().approval).toMatchObject({ status: 'needs_review', reopened: true })
+    library.splice(1)
+    const resized = signedOff()
+    await resized.save({ html: SCREEN, width: 900 })
+    expect(resized.frame().approval?.status).toBe('needs_review')
+  })
+
+  it('goes back to review for a face or a style of the author’s own', async () => {
+    const own = '<style>@font-face{font-family:"Own";src:url("/own.woff2")}</style>'
+    for (const css of [own, '<style>h1{color:red}</style>']) {
+      const { frame, save } = signedOff()
+      await save({ html: SCREEN.replace('</head>', `${css}</head>`) })
+      expect(frame().approval?.status).toBe('needs_review')
+      library.splice(1)
+    }
+  })
+
+  it('stands when a restored version differs only by the font', async () => {
+    const { canvasId, id, frame, save } = signedOff()
+    versions.clear()
+    await save({ html: SCREEN })
+    /* the write is a write: who made it, and the document it replaced, are on record */
+    expect(frame().updatedBy).toBe('Kevin')
+    const [version] = [...versions.keys()]
+    const restored = await runCanvasWrite(canvasId, {
+      type: 'restore-version',
+      frameId: id,
+      versionId: version!,
+      actor: human,
+    })
+    expect(restored).toBeTruthy()
+    expect(frame().html).toContain(LATER.url)
+    expect(frame().approval?.status).toBe('ready_for_dev')
   })
 })

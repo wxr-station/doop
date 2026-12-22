@@ -6,7 +6,7 @@ import { prepareChunk } from '../components.ts'
 import { store } from '../store.ts'
 import { warmHostedIcons, withHostedIcons } from '../iconProxy.ts'
 import { WriteRefusedError } from '../writeRefusal.ts'
-import { canvasSupplies } from '../canvasFaces.ts'
+import { canvasSupplies, designSources } from '../canvasFaces.ts'
 import { htmlLoaded } from '../frameHtml.ts'
 import { isActorCanvas } from '../actorFrames.ts'
 import {
@@ -123,6 +123,8 @@ function streamHost(canvasId: string): StreamHost<Actor> {
   }
 }
 
+const streamWrite = (canvasId: string) => ({ sources: () => designSources(canvasId) })
+
 export function finishStream(frameId: string, logDone: boolean) {
   const s = memoryStreams.stream(frameId)
   if (!s) return
@@ -144,7 +146,8 @@ export function finishStream(frameId: string, logDone: boolean) {
      the library fonts it uses; a finished one already has them, and this is
      then a no-op */
   const html = streamClosing(streamHost(current.canvasId), frameId, current.html)?.html
-  const frame = html !== undefined ? store.updateFrame(frameId, { html }, s.actor.name)! : current
+  const frame =
+    html !== undefined ? store.updateFrame(frameId, { html }, s.actor.name, streamWrite(current.canvasId))! : current
   /* the store keeps what arrived; viewers get it healed, like every chunk,
      so a script cut off mid-way never runs in their frames */
   if (html !== undefined)
@@ -186,7 +189,7 @@ function settleIdleStream(frameId: string, s: StreamState) {
   const prepared = before && settlingWrite(streamHost(before.canvasId), before.id, before.html, s.actor.name)
   if (before && prepared?.html !== undefined) {
     const prior = priorState(before)
-    const frame = store.updateFrame(frameId, { html: prepared.html }, s.actor.name)!
+    const frame = store.updateFrame(frameId, { html: prepared.html }, s.actor.name, streamWrite(before.canvasId))!
     noteHtmlChange(prior, s.actor, 'continue')
     /* viewers get it healed, like every chunk, so a script cut off mid-way never runs */
     broadcast(frame.canvasId, {
@@ -239,7 +242,7 @@ const appendChunk = atomic(function appendChunk(
     Date.now(),
   )
   const prior = priorState(before)
-  const frame = store.updateFrame(frameId, { html: write.html }, actor.name)!
+  const frame = store.updateFrame(frameId, { html: write.html }, actor.name, streamWrite(before.canvasId))!
   /* the opening chunk replaces the design; every later one extends this burst */
   noteHtmlChange(prior, actor, write.starting ? 'replace' : 'continue')
   announceAdopted(before.canvasId, write.adopted, actor, true)

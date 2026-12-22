@@ -5,6 +5,7 @@ import {
   InvalidCommandError,
   SURFACES,
   composeWithSupplies,
+  designSources,
   fieldsAfter,
   isRecord,
   withCanvasSupplies,
@@ -478,7 +479,8 @@ function writeHtml(
   by: string,
   now: () => number,
 ): StreamFrameWrite {
-  const next = fieldsAfter(store, before, {}, by, now, isDesignChange({ html }, { ...before, html: prior }))
+  const designChanged = isDesignChange({ html }, { ...before, html: prior }, designSources(store))
+  const next = fieldsAfter(store, before, {}, by, now, designChanged)
   const stored = store.compactFrames ? restingHtml(html, store.components()) : html
   store.updateFrame(next, { html, stored })
   return { frame: { ...next, html }, stored }
