@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import type { Frame } from '../../shared/types'
 import {
   FRAME_STATUS_CATEGORIES,
@@ -8,10 +7,9 @@ import {
   type FrameStatus,
   type FrameStatusCategory,
 } from '../../shared/frameStatuses'
-import { setFramesStatus, useFrameStatuses } from '../lib/frameApproval'
+import { setFramesStatus, useFrameStatuses, statusFrames, useStatusGroup } from '../lib/frameApproval'
 import { canApproveOpenCanvas, useStore } from '../lib/store'
 import { getLocale, useT, type PlainMessageKey, type Translate } from '../lib/i18n'
-import { useFrameSaves } from '../lib/frameSaves'
 import { Badge } from './ui/badge'
 import { Dot } from './ui/dot'
 import { ClockIcon } from './ui/icons'
@@ -78,34 +76,26 @@ export function FrameApprovalBadge({ frame, compact = false }: { frame: Frame; c
   )
 }
 
-/** The Inspector's status picker: every status of the canvas, grouped by category. */
-export function FrameApprovalControl({
-  frame,
-  hasUnsavedChanges = false,
-}: {
-  frame: Frame
-  hasUnsavedChanges?: boolean
-}) {
+/** The Inspector's status picker: every status of the canvas, grouped by category. With the frame in a selection of
+ *  several, it sets the status of them all. */
+export function FrameApprovalControl({ frame: shown }: { frame: Frame }) {
   const t = useT()
   const statuses = useFrameStatuses()
-  const [saving, setSaving] = useState(false)
-  const streaming = useStore((s) => !!s.streams[frame.id])
+  const { count, sharedId, awaitingChanges, saving } = useStatusGroup(shown)
+  const several = count > 1
+  /* the frame it is about when that is one: beside a selected shape, the screen selected with it */
+  const only = useStore((s) => statusFrames(s, shown)[0])
+  const frame = several ? shown : (only ?? shown)
   /* a workspace may keep sign-off to approvers: editors see it, but cannot change it */
   const approver = useStore(canApproveOpenCanvas)
-  const pendingSave = useFrameSaves((s) => !!s.pending[frame.id])
-  const awaitingChanges = streaming || pendingSave || hasUnsavedChanges
-  const current = frameStatusOf(frame.approval, statuses)
-  const reopened = isReopened(frame.approval)
-  const line = statusLine(t, frame)
-  async function pick(id: string) {
+  /* none when the selected frames differ */
+  const current = several ? statuses.find((s) => s.id === sharedId) : frameStatusOf(frame.approval, statuses)
+  /* who set it, and what an edit reopened, are one frame's story */
+  const reopened = !several && isReopened(frame.approval)
+  const line = several ? undefined : statusLine(t, frame)
+  function pick(id: string) {
     const status = statuses.find((s) => s.id === id)
-    if (!status) return
-    setSaving(true)
-    try {
-      await setFramesStatus([frame], status)
-    } finally {
-      setSaving(false)
-    }
+    if (status) void setFramesStatus(statusFrames(useStore.getState(), shown), status)
   }
   const groups = FRAME_STATUS_CATEGORIES.map((category) => ({
     category,
@@ -116,9 +106,14 @@ export function FrameApprovalControl({
       <Tooltip label={line} side="left">
         <div className="flex items-center justify-between gap-2">
           <span className="text-label text-ink-faint">{t('stage.status')}</span>
-          <Select value={current.id} onValueChange={(id) => void pick(id)} disabled={!approver || saving}>
-            <SelectTrigger size="sm" className="min-w-[150px]" aria-label={t('stage.status')} aria-busy={saving}>
-              <SelectValue />
+          <Select value={current?.id ?? ''} onValueChange={pick} disabled={!approver || saving}>
+            <SelectTrigger
+              size="sm"
+              className="min-w-[150px]"
+              aria-label={several ? t('stage.setStatusOf', { count }) : t('stage.status')}
+              aria-busy={saving}
+            >
+              <SelectValue placeholder={t('inspector.mixed')} />
             </SelectTrigger>
             <SelectContent align="end">
               {groups.map((group, index) => (
@@ -131,7 +126,7 @@ export function FrameApprovalControl({
                     <SelectItem
                       key={status.id}
                       value={status.id}
-                      disabled={isSignOff(status.category) && awaitingChanges && status.id !== current.id}
+                      disabled={isSignOff(status.category) && awaitingChanges && status.id !== current?.id}
                     >
                       <span className="flex items-center gap-2">
                         <StatusDot status={status} />
@@ -141,7 +136,7 @@ export function FrameApprovalControl({
                   ))}
                 </SelectGroup>
               ))}
-              {!isSignOff(current.category) && awaitingChanges && (
+              {!(current && isSignOff(current.category)) && awaitingChanges && (
                 <p className="max-w-48 px-2.5 py-1.5 text-caption text-ink-faint">{t('stage.approvalWait')}</p>
               )}
             </SelectContent>
@@ -156,9 +151,11 @@ export function FrameApprovalControl({
       <p className="text-caption text-ink-faint">
         {!approver
           ? t('stage.approvalApproversOnly')
-          : reopened
-            ? t('stage.approvalChanged')
-            : t(CATEGORY_HINT[current.category])}
+          : several
+            ? t('stage.statusOfSelection', { count })
+            : reopened
+              ? t('stage.approvalChanged')
+              : current && t(CATEGORY_HINT[current.category])}
       </p>
       {line && !reopened && <p className="text-caption text-ink-faint">{line}</p>}
       {saving && (

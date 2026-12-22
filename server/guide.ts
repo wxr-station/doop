@@ -499,7 +499,10 @@ Viewers watch designs assemble live. Stream with append_frame_html:
   an element id stamped for a comment or link. Approval alone does not assign an
   implementation job — follow the human's request. When a human asks you to move a frame to
   a status (ready for review, approved, implemented, back to draft), set_frame_approval does
-  it in their name; never change a status, above all never approve your own work, unasked.
+  it in their name: frame_id for one frame, frame_ids for several of one canvas in a single call,
+  whose answer says for each frame whether it moved. Pass only the frames they asked about, and
+  tell them about any that did not move. Never change a status, above all never approve your own
+  work, unasked.
 - A frame renders a complete HTML document in a sandboxed iframe. <style> and <script>
   work. Hosted fonts: name a family get_canvas lists under \`webFonts\` in CSS and nothing
   more — Doop adds one <link data-doop-webfonts> for the families the frame uses (keep it,

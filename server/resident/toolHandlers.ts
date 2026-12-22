@@ -48,6 +48,7 @@ import { canvasPages, framePageId } from '../../shared/pages.ts'
 import { frameMetaError } from '../pageTools.ts'
 import { listedFrameVersions, sharedToolHandler } from '../sharedToolHandlers.ts'
 import { runCanvasWrite } from '../canvasWrites.ts'
+import { NO_STATUS_TARGET, setStatusOfFrames, statusTargets } from '../agentFrameStatus.ts'
 import { websiteAccessErrorMessage } from '../websiteAccess.ts'
 import { recordAgentFeedback } from '../agentFeedback.ts'
 import { pageInsights, topPages } from '../posthog/insights.ts'
@@ -658,8 +659,17 @@ export async function runResidentTool(
         const status = input.status
         if (!status) return fail('name the status to move the frame to')
         if (runState.automated) return fail('an automation run never changes a frame status — statuses are for people')
-        const frame = store.getFrame(input.frame_id)
-        if (!frame || frame.canvasId !== canvasId) return fail('no such frame on this canvas')
+        const { frame_id, frame_ids } = input as { frame_id?: string; frame_ids?: string[] }
+        const several = !!frame_ids?.length
+        const targets = statusTargets({ frame_id, frame_ids })
+        const [first] = targets
+        if (!first) return fail(NO_STATUS_TARGET)
+        const refused = new Map(
+          targets
+            .filter((id) => store.getFrame(id)?.canvasId !== canvasId)
+            .map((id) => [id, 'no such frame on this canvas']),
+        )
+        if (refused.size === targets.length) return fail('no such frame on this canvas')
         const requester = runState.requesterId
         if (!requester || !(await canEditCanvas(requester, canvasId)))
           return fail('approval is set for the person who asked, and nobody who can edit this canvas asked')
@@ -670,13 +680,15 @@ export async function runResidentTool(
           )
         const name = await getUserName(requester)
         if (!name) return fail('the person who asked could not be found')
-        const result = await runCanvasWrite(canvasId, {
-          type: 'agent-approval',
-          frameId: input.frame_id,
-          status,
-          user: { id: requester, name },
-          actor,
-        })
+        const write = { status, user: { id: requester, name }, actor }
+        if (several) {
+          const outcome = await setStatusOfFrames(canvasId, targets, write, refused)
+          const answer = JSON.stringify(outcome)
+          if (!outcome.moved) return fail(answer)
+          runState.arrangeWrites += 1
+          return ok(answer)
+        }
+        const result = await runCanvasWrite(canvasId, { type: 'agent-approval', frameId: first, ...write })
         if (!result.ok) return fail(result.error)
         /* "mark this ready for dev" is the whole job: a design edit after it would undo the sign-off */
         runState.arrangeWrites += 1
