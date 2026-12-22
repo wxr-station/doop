@@ -1,3 +1,4 @@
+import { sameDesign, type DesignSources } from './frameDesign.ts'
 import { normalizeRotation } from './frameRotation.ts'
 import { frontOf } from './frameStack.ts'
 import { isApproved, reopenedRecord } from './frameStatuses.ts'
@@ -36,12 +37,17 @@ export function pageMoveZ(onNewPage: readonly PlacedFrame[], current: number | u
   return frontOf(onNewPage) ?? current
 }
 
-/** Does this change move what a reviewer signed off on (its HTML or its size)? */
+/** Does this change move what a reviewer signed off on (its design or its size)? HTML that
+ *  differs only by what the canvas supplies (`sources`, shared/frameDesign.ts) does not; without
+ *  `sources`, any other HTML does. */
 export function isDesignChange(
   patch: Partial<Pick<Frame, 'html' | 'width' | 'height'>>,
   before: Pick<Frame, 'html' | 'width' | 'height'>,
+  sources?: () => DesignSources,
 ): boolean {
-  return (['html', 'width', 'height'] as const).some((key) => patch[key] !== undefined && patch[key] !== before[key])
+  if ((['width', 'height'] as const).some((key) => patch[key] !== undefined && patch[key] !== before[key])) return true
+  if (patch.html === undefined || patch.html === before.html) return false
+  return !sources || !sameDesign(patch.html, before.html, sources())
 }
 
 /** Sign-off after a design change: ready for dev goes back to review; anything else stands. */

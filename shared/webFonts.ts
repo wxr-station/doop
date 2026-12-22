@@ -124,6 +124,21 @@ function linkedFamilies(link: string): { fonts: WebFont[]; damaged: boolean } {
   return { fonts: names.map(webFontByFamily).filter((font): font is WebFont => font !== undefined), damaged }
 }
 
+function webFontLink(fonts: readonly WebFont[]): string {
+  return `<link rel="stylesheet" ${DOOP_ATTR.webfonts} href="${webFontsUrl(fonts).replace(/&/g, '&amp;')}">`
+}
+
+/** The HTML without its managed link, and the link: `own` when `withWebFontLinks` could have
+ *  left the document so, with no link or one exactly as it writes it. */
+export function splitWebFontLink(html: string): { rest: string; link: string; own: boolean } {
+  const match = LINK_RE.exec(html)
+  if (!match) return { rest: html, link: '', own: true }
+  /* a browser writes the bare attribute as `=""` */
+  const link = match[0].replace(`${DOOP_ATTR.webfonts}=""`, DOOP_ATTR.webfonts)
+  const rest = html.slice(0, match.index) + html.slice(match.index + match[0].length)
+  return { rest, link, own: link === webFontLink(linkedFamilies(link).fonts) }
+}
+
 /**
  * The HTML with a stylesheet link for every roster family it names in CSS and
  * does not load itself, keeping the families the existing link already
@@ -148,8 +163,7 @@ export function withWebFontLinks(
   )
   if (!wanted.length) return existing ? html.replace(LINK_RE, '') : html
   if (!damaged && wanted.length === linked.length && wanted.every((font) => linked.includes(font))) return html
-  const href = webFontsUrl(wanted).replace(/&/g, '&amp;')
-  const tag = `<link rel="stylesheet" ${DOOP_ATTR.webfonts} href="${href}">`
+  const tag = webFontLink(wanted)
   if (existing) return `${html.slice(0, existing.index)}${tag}${html.slice(existing.index + existing[0].length)}`
   return placeInHead(html, tag)
 }

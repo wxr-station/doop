@@ -24,7 +24,7 @@ page: [INDEX.md](INDEX.md).
   of the command undone, records whether the HTML now differs from the original, so `htmlChanged` is the final
   state's; a created frame is `htmlChanged`), the stored HTML a version files (a write's replaced HTML; a stream's
   base whenever the command closes it, done chunk, settle or close, changed or not, read as its row goes and
-  stored at rest; none per chunk) while the answer, counted first, leaves room (its length always), the frames whose HTML or size changed (`designChanged`: the server withdraws their sign-off) and
+  stored at rest; none per chunk) while the answer, counted first, leaves room (its length always), the frames whose HTML or size changed (`designChanged`; the sign-off the actor left them is in their fields, and the server takes it as it is) and
   the activity lines the command's own code said (`ActorComponentStore.log`). Tests: `tests/actorRuns.fast.test.ts` (the effects, in process), `tests/actorRun.test.ts`
   (the runtime).
 

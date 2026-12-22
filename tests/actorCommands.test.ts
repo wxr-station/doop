@@ -347,6 +347,29 @@ describe.skipIf(!!sqliteUnavailable)('a frame HTML command run by the server and
     expect(run.actor.ok && run.actor.stored).toBeNull()
   })
 
+  it('keeps sign-off when a write brings in only a font uploaded since, not when it edits too', async () => {
+    const html = page('<h1 style="font-family: &quot;Later Sans&quot;">Type</h1>')
+    actions.updateFrame(screen, { html }, human)
+    const write = (next: string) =>
+      bothHosts(() => ({ type: 'write-frame', frameId: screen, patch: { html: next }, by: human.name }), {
+        type: 'write-frame',
+        frameId: screen,
+        patch: { html: next },
+        actor: human,
+      })
+    actions.setFrameApproval(screen, true, { id: 'ada', name: 'Ada' })
+    FONTS.push({ ...FONTS[0]!, id: 'f2', family: 'Later Sans', url: '/a/later-sans.woff2' })
+    try {
+      expectSameFrame(await write(html), screen)
+      expect(frameOf(screen).html).toContain('later-sans.woff2')
+      expect(frameOf(screen).approval?.status).toBe('ready_for_dev')
+      expectSameFrame(await write(html.replace('Type', 'Typed')), screen)
+      expect(frameOf(screen).approval?.status).toBe('needs_review')
+    } finally {
+      FONTS.pop()
+    }
+  })
+
   it('refuses a write made against a version the frame has moved past', async () => {
     const stale = frameOf(screen).updatedAt - 1
     const run = await bothHosts(

@@ -172,7 +172,7 @@ page: [INDEX.md](INDEX.md).
   sequencing of the commands (its actions write everything else a write does in the same step); the
   actor's is `runFrameCommand`, held to it by `tests/actorCommands.test.ts`. Both stores apply the same
   field rules (`shared/frameFields.ts`: placing and stacking a new frame, the z of a page move, a design
-  change sending sign-off back to review, the next version, and `normalizeFrameFields`; a metadata patch
+  change sending sign-off back to review ([what counts as one](frame-storage.md)), the next version, and `normalizeFrameFields`; a metadata patch
   checked, `checkFrameMetaPatch`, and a sign-off made, `signOff`), as are a main released from a deleted
   frame (`releasedMain`, `shared/components.ts`) and element-id stamping (`shared/elementIds.ts`, `stampAll`);
   the actor's sequencing of those commands is `runFrameMetaCommand`, held to the local host by
