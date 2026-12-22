@@ -1,5 +1,5 @@
 import type { ComposedHtml } from './frameHtml.ts'
-import { findComponent, isHollow, type ComponentDef } from './components.ts'
+import { findComponent, isHollow, templateReferences, type ComponentDef } from './components.ts'
 import {
   referencedTokens,
   tokenDependencyNames,
@@ -77,23 +77,21 @@ export function usedComponentIds(html: string): Set<string> {
   return ids
 }
 
-/** These components and every one their templates are built from, deleted ones
- *  included (their instances still wear their styles), dependencies first. */
+/** These components and every one their templates are built from, deleted ones included (their
+ *  instances still wear their styles), dependencies first whatever order the ids come in: a
+ *  component's rules tie with those of one nested in it, and the later stylesheet wins. In a
+ *  cycle, the component reached first comes last. */
 export function componentClosure<T extends SharedComponent>(ids: Iterable<string>, defs: readonly T[]): T[] {
-  const seen = new Map<string, T>()
-  const stack = [...ids]
-  for (let id = stack.pop(); id; id = stack.pop()) {
-    if (seen.has(id)) continue
-    const def = defs.find((candidate) => candidate.id === id)
-    if (!def) continue
-    seen.set(id, def)
-    for (const match of def.template.matchAll(/component="([^"]+)"/g)) {
-      const nested = findComponent(defs, match[1] ?? '')
-      if (nested) stack.push(nested.id)
-    }
+  const seen = new Set<string>()
+  const ordered: T[] = []
+  const visit = (def: T | undefined) => {
+    if (!def || seen.has(def.id)) return
+    seen.add(def.id)
+    for (const reference of templateReferences(def.template)) visit(findComponent(defs, reference))
+    ordered.push(def)
   }
-  /* dependencies first, so a nested component's rules come before the ones built on them */
-  return [...seen.values()].reverse()
+  for (const id of ids) visit(defs.find((candidate) => candidate.id === id))
+  return ordered
 }
 
 /** The components whose blocks this document carries when composed. */

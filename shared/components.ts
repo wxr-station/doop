@@ -202,6 +202,21 @@ export function findComponent<
   }, undefined)
 }
 
+/* A quote as a template holds it: bare in its own markup, escaped once more (`\&quot;`, then
+   `\\&amp;quot;`) for each overrides attribute the markup sits inside. */
+const QUOTE = String.raw`\\*(?:"|&(?:amp;)*quot;)`
+/* `component="…"` on a nested instance, and a part swapped to another component (`"swap":"…"`) */
+const TEMPLATE_REFERENCE = new RegExp(`(?:component=|swap${QUOTE}:)${QUOTE}([^"\\\\]+?)${QUOTE}`, 'g')
+
+/** Every component a template names, by name or id, in the order it names them: the instances in
+ *  its markup, and those inside the overrides of another instance (slot content, rewritten
+ *  children, swaps), however deep. Read from the text, without parsing it. */
+export function templateReferences(template: string): Set<string> {
+  const references = new Set<string>()
+  for (const match of template.matchAll(TEMPLATE_REFERENCE)) references.add(match[1]!.replace(/&(?:amp;)+/g, '&'))
+  return references
+}
+
 /** Do two states of a component render the same instance markup? */
 export function rendersSame(
   a: Pick<ComponentDef, 'template' | 'props'>,

@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Frame as BrowserFrame, Page } from 'puppeteer-core'
 import { findBrowserPath } from '../server/screenshot'
-import { type WireComponentDef } from '../shared/components'
+import { type ComponentDef, type WireComponentDef } from '../shared/components'
 import { type DesignToken } from '../shared/designTokens'
 import type { Canvas } from '../shared/types'
+import { contextOfDefs, expandUses } from '../shared/componentEngine'
+import { composeFrameHtml } from '../shared/frameCompose'
 import { pagePerTest } from './browser'
 import { canvasFrame, openCanvasPage } from './canvasPageFixture'
 import { DOOP_ATTR } from '../shared/doopAttrs'
@@ -134,5 +136,68 @@ describe.skipIf(!findBrowserPath())('shared styles in a mounted frame', () => {
     /* and the frame still shows the canvas's styles after the save came back */
     expect(await colorOf(doc, 'h1', 'color')).toBe('rgb(255, 0, 0)')
     expect(await colorOf(doc, '.btn', 'backgroundColor')).toBe('rgb(0, 0, 255)')
+  })
+})
+
+/* a component's rules and those of one nested in it weigh the same (`:where()` scoping), so the
+   later stylesheet decides */
+describe.skipIf(!findBrowserPath())('a component restyling a part nested in it', () => {
+  const pages = pagePerTest()
+
+  const component = (id: string, template: string, css: string): ComponentDef => ({
+    id,
+    name: id,
+    description: '',
+    template,
+    css,
+    rawCss: css,
+    head: [],
+    props: [],
+    slots: [],
+    history: [],
+    rev: 1,
+    mainFrameId: null,
+    createdAt: 0,
+    updatedAt: 0,
+    updatedBy: 'Tester',
+  })
+
+  it('wins over the part’s own rule, the part held in another instance’s overrides', async () => {
+    const scoped = (id: string, rule: string) =>
+      `:where([${DOOP_ATTR.instance}="${id}"], [${DOOP_ATTR.instance}="${id}"] *)${rule}`
+    const parts = { b: { html: `<doop-use component="columns" class="h-tall"></doop-use>` } }
+    const overrides = JSON.stringify(parts).replace(/&/g, '&amp;').replace(/"/g, '&quot;')
+    const components = [
+      component(
+        'screen',
+        `<main ${DOOP_ATTR.part}="r"><doop-use component="box" ${DOOP_ATTR.part}="a" overrides="${overrides}"></doop-use></main>`,
+        scoped('screen', '.h-tall{height:180px}'),
+      ),
+      component('box', `<div ${DOOP_ATTR.part}="r"><div ${DOOP_ATTR.part}="b"></div></div>`, ''),
+      component(
+        'columns',
+        `<div class="columns" ${DOOP_ATTR.part}="r"></div>`,
+        scoped('columns', '.columns{height:80px}'),
+      ),
+    ]
+    const body = expandUses(
+      '<doop-use component="screen"></doop-use>',
+      contextOfDefs(() => components),
+      [],
+      0,
+      { final: true },
+    )
+    const page = await pages.open()
+    await page.setContent(
+      composeFrameHtml(`<!doctype html><html><head></head><body>${body}</body></html>`, {
+        tokens: [],
+        themes: [],
+        components,
+      }),
+    )
+    expect(await page.$eval('.columns', (el) => [el.className, getComputedStyle(el).height])).toEqual([
+      'columns h-tall',
+      '180px',
+    ])
   })
 })

@@ -10,6 +10,7 @@ import {
   type FrameResources,
   type SharedComponent,
 } from '../shared/frameCompose.ts'
+import { templateReferences } from '../shared/components.ts'
 import { DOOP_ATTR } from '../shared/doopAttrs.ts'
 
 /**
@@ -264,5 +265,61 @@ describe('composeFrame', () => {
     expect(composeFrame(DOCUMENTS.bodyOnly, restyled).shared).not.toBe(base.shared)
     const other = { ...RESOURCES, components: [BUTTON, { ...CARD, css: '.new{}' }] }
     expect(composeFrame(DOCUMENTS.bodyOnly, other)).toEqual(base)
+  })
+})
+
+describe('the order of component stylesheets', () => {
+  const attribute = (value: string) => value.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
+  /** An instance whose part `a` holds this markup, as a template keeps it: in its overrides. */
+  const holding = (id: string, html: string) =>
+    `<doop-use component="${id}" overrides="${attribute(JSON.stringify({ a: { html } }))}"></doop-use>`
+  const use = (id: string) => `<doop-use component="${id}"></doop-use>`
+  const order = (ids: string[], defs: SharedComponent[]) => componentClosure(ids, defs).map((def) => def.id)
+
+  const inner = component('inner')
+  const box = component('box')
+  const outer = component('outer')
+
+  it.each([
+    ['in its markup', use('inner')],
+    ['in the overrides of another instance', holding('box', use('inner'))],
+    ['two overrides deep', holding('box', holding('outer', use('inner')))],
+    ['three overrides deep', holding('box', holding('outer', holding('box', use('inner'))))],
+    ['swapped in', `<doop-use component="box" overrides="${attribute('{"a":{"swap":"inner"}}')}"></doop-use>`],
+  ])('puts a component after one nested %s, whatever order the ids come in', (_where, template) => {
+    const screen = component('screen', { template })
+    const defs = [screen, inner, box, outer]
+    for (const ids of [['screen'], ['screen', 'box', 'outer', 'inner'], ['inner', 'outer', 'screen', 'box']]) {
+      const ordered = order(ids, defs)
+      expect(ordered).toContain('inner')
+      expect(ordered.indexOf('screen')).toBeGreaterThan(ordered.indexOf('inner'))
+    }
+  })
+
+  it('keeps the document order of components that do not nest each other', () => {
+    expect(order(['outer', 'inner', 'box'], [box, inner, outer])).toEqual(['outer', 'inner', 'box'])
+  })
+
+  it('ends on a cycle, with each component once', () => {
+    const a = component('a', { template: use('b') })
+    const b = component('b', { template: holding('box', use('a')) })
+    expect(order(['a', 'b'], [a, b, box])).toEqual(['box', 'b', 'a'])
+    expect(order(['a', 'b'], [a, b, box])).toEqual(order(['a', 'b'], [a, b, box]))
+  })
+
+  it('reads a name with an ampersand at any depth', () => {
+    const named = `<doop-use component="Terms &amp; notes"></doop-use>`
+    expect([...templateReferences(named)]).toEqual(['Terms & notes'])
+    expect([...templateReferences(holding('box', named))]).toEqual(['box', 'Terms & notes'])
+  })
+
+  it('composes a screen’s stylesheet after that of a component held in another’s overrides', () => {
+    const screen = component('screen', { template: holding('box', use('inner')) })
+    const html = `<head></head><body><div ${DOOP_ATTR.instance}="screen">${instance('box')}${instance('inner')}</div></body>`
+    const composed = composeFrameHtml(html, { tokens: [], themes: [], components: [screen, box, inner] })
+    const at = (id: string) => composed.indexOf(`${DOOP_ATTR.componentCss}="${id}"`)
+    expect(at('inner')).toBeGreaterThan(-1)
+    expect(at('screen')).toBeGreaterThan(at('inner'))
+    expect(at('screen')).toBeGreaterThan(at('box'))
   })
 })

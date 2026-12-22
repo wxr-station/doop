@@ -4,6 +4,7 @@ import { keyed } from '../shared/schemaFields.ts'
 import {
   MAX_PREVIEW_SIDE,
   PREVIEW_SIZE_MESSAGE,
+  templateReferences,
   type ComponentDef,
   type InstanceOverrides,
 } from '../shared/components.ts'
@@ -50,8 +51,8 @@ export function previewCombinations(def: ComponentDef, props: z.infer<typeof pre
 function stylesFor(canvasId: string, def: ComponentDef, seen = new Set<string>()): string {
   if (seen.has(def.id)) return ''
   seen.add(def.id)
-  const nested = [...def.template.matchAll(/component="([^"]+)"/g)].map((match) => {
-    const dependency = contextFor(canvasId).find(match[1]!)
+  const nested = [...templateReferences(def.template)].map((reference) => {
+    const dependency = contextFor(canvasId).find(reference)
     return dependency ? stylesFor(canvasId, dependency, seen) : ''
   })
   return `${nested.join('')}${def.head.join('\n')}<style ${DOOP_ATTR.componentCss}="${def.id}">\n${def.css}\n</style>\n`

@@ -54,8 +54,8 @@ page: [INDEX.md](INDEX.md).
   frame's stored HTML is its source. What the canvas supplies to every frame is not in it: the
   stylesheet of each component it uses (`<style data-doop-component-css>`), the head tags those
   brought (`data-doop-component-head`) and the token block. `composeFrameHtml(source, { tokens,
-  themes, components })` puts them in (component blocks at the end of the head, token block first,
-  as writes always placed them) and `stripSharedBlocks` / `sourceOf` take them out, both string
+  themes, components })` puts them in (component blocks at the end of the head, a component's after those
+  of the components nested in it so that its rules win a tie, token block first) and `stripSharedBlocks` / `sourceOf` take them out, both string
   level, idempotent, and the same for a frame stored before this with stale blocks in it, so
   nothing is backfilled: such a frame goes lean on its own next write. Font faces, the hosted-font
   link, `data-doop-detached-css` and a hollow component's stylesheet stay in the frame. Writes
