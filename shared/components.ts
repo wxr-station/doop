@@ -202,18 +202,27 @@ export function findComponent<
   }, undefined)
 }
 
-/* A quote as a template holds it: bare in its own markup, escaped once more (`\&quot;`, then
-   `\\&amp;quot;`) for each overrides attribute the markup sits inside. */
-const QUOTE = String.raw`\\*(?:"|&(?:amp;)*quot;)`
-/* `component="…"` on a nested instance, and a part swapped to another component (`"swap":"…"`) */
-const TEMPLATE_REFERENCE = new RegExp(`(?:component=|swap${QUOTE}:)${QUOTE}([^"\\\\]+?)${QUOTE}`, 'g')
+/* `component="…"` on a nested instance, or a part swapped to another component (`"swap":"…"`). A
+   quote is bare in the template's own markup and escaped once more (`\&quot;`, then `\\&amp;quot;`)
+   for each overrides attribute the markup sits inside; the closing one is escaped as the opening one. */
+const QUOTE = '"|&(?:amp;)*quot;'
+const TEMPLATE_REFERENCE = new RegExp(
+  String.raw`(?:component=|swap\\*(?:${QUOTE}):)(?<slashes>\\*)(?<quote>${QUOTE})(?<name>[^"]+?)\k<slashes>\k<quote>`,
+  'g',
+)
 
 /** Every component a template names, by name or id, in the order it names them: the instances in
  *  its markup, and those inside the overrides of another instance (slot content, rewritten
  *  children, swaps), however deep. Read from the text, without parsing it. */
 export function templateReferences(template: string): Set<string> {
   const references = new Set<string>()
-  for (const match of template.matchAll(TEMPLATE_REFERENCE)) references.add(match[1]!.replace(/&(?:amp;)+/g, '&'))
+  for (const { groups } of template.matchAll(TEMPLATE_REFERENCE)) {
+    const { quote = '', name = '' } = groups ?? {}
+    /* each overrides attribute around it escaped the `&` of the quote once and, as JSON, doubled
+       the backslashes of the name */
+    const depth = quote === '"' ? 0 : quote.split('amp;').length
+    references.add(name.replaceAll('\\'.repeat(2 ** depth), '\\').replace(/&(?:amp;)+/g, '&'))
+  }
   return references
 }
 

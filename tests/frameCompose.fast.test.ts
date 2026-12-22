@@ -307,10 +307,17 @@ describe('the order of component stylesheets', () => {
     expect(order(['a', 'b'], [a, b, box])).toEqual(order(['a', 'b'], [a, b, box]))
   })
 
-  it('reads a name with an ampersand at any depth', () => {
-    const named = `<doop-use component="Terms &amp; notes"></doop-use>`
-    expect([...templateReferences(named)]).toEqual(['Terms & notes'])
-    expect([...templateReferences(holding('box', named))]).toEqual(['box', 'Terms & notes'])
+  it.each(['Terms & notes', 'Nav\\Item', 'Trailing\\'])('reads the name %s at any depth', (name) => {
+    const named = `<doop-use component="${attribute(name)}"></doop-use>`
+    const swapped = `<doop-use component="box" overrides="${attribute(JSON.stringify({ a: { swap: name } }))}"></doop-use>`
+    expect([...templateReferences(named)]).toEqual([name])
+    for (const template of [
+      holding('box', named),
+      holding('box', holding('box', named)),
+      swapped,
+      holding('box', swapped),
+    ])
+      expect([...templateReferences(template)]).toEqual(['box', name])
   })
 
   it('composes a screen’s stylesheet after that of a component held in another’s overrides', () => {
