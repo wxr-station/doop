@@ -137,9 +137,16 @@ adminRouter.post('/agent-feedback/:id/close', async (req, res) => {
   res.json({ ok: true })
 })
 
-/** Open a report again. One that is open already stays as it is. */
+const feedbackReopening = z.object({ closedAt: z.number().int() })
+
+/** Open a report again. Body: { closedAt }, the closing being undone: 409 when
+ *  it has been closed anew since. One that is open already stays as it is. */
 adminRouter.post('/agent-feedback/:id/reopen', async (req, res) => {
-  if (!(await reopenAgentFeedback(req.params.id))) return res.status(404).json({ error: 'report not found' })
+  const body = feedbackReopening.safeParse(req.body)
+  if (!body.success) return res.status(400).json({ error: 'closedAt is not valid' })
+  const result = await reopenAgentFeedback(req.params.id, body.data.closedAt)
+  if (result === 'not_found') return res.status(404).json({ error: 'report not found' })
+  if (result === 'closed_again') return res.status(409).json({ error: 'closed again since' })
   res.json({ ok: true })
 })
 

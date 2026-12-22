@@ -159,12 +159,18 @@ it('closes a report with a reason, a note and who closed it, and reopens it clea
   expect(await closeAgentFeedback(id, { reason: 'wont_do', closedBy: 'admin-2' })).toBe('already_closed')
   expect(await stored()).toMatchObject({ closedReason: 'fixed', closedBy: 'admin-1' })
 
-  expect(await reopenAgentFeedback(id)).toBe(true)
+  /* nor does a reopen from a list that shows an earlier closing */
+  const closedAt = (await stored())!.closedAt!
+  expect(await reopenAgentFeedback(id, closedAt - 1)).toBe('closed_again')
+  expect(await stored()).toMatchObject({ closedReason: 'fixed', closedBy: 'admin-1' })
+
+  expect(await reopenAgentFeedback(id, closedAt)).toBe('open')
+  expect(await reopenAgentFeedback(id, closedAt)).toBe('open')
   expect(await stored()).toMatchObject({ closedAt: null, closedReason: null, closedNote: null, closedBy: null })
   expect(await countOpenAgentFeedback()).toBe(openBefore)
 
   expect(await closeAgentFeedback('no-such-report', { reason: 'fixed', closedBy: 'admin-1' })).toBe('not_found')
-  expect(await reopenAgentFeedback('no-such-report')).toBe(false)
+  expect(await reopenAgentFeedback('no-such-report', 1)).toBe('not_found')
 })
 
 it('pages, searches and counts open and closed reports apart', async () => {

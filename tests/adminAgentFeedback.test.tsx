@@ -139,7 +139,7 @@ it('shows why a closed report was closed, and reopens it', async () => {
   expect(container.textContent).toContain('closed by Ada')
 
   await click('Reopen')
-  expect(mocks.reopenAgentFeedback).toHaveBeenCalledExactlyOnceWith('done')
+  expect(mocks.reopenAgentFeedback).toHaveBeenCalledExactlyOnceWith('done', 2)
   expect(container.textContent).not.toContain('message done')
   expect(container.textContent).toContain('No closed reports here.')
   button('Open · 3')
@@ -153,5 +153,48 @@ it('says so and loads the list again when another admin closed the report first'
   await click('Close report', dialog()!)
 
   expect(dialog()?.textContent).toContain('already closed')
+  expect(button('Close report', dialog()!).disabled).toBe(true)
   expect(container.textContent).not.toContain('message one')
+})
+
+it('starts the list over when the reload after a stale close failed', async () => {
+  mocks.closeAgentFeedback.mockRejectedValue(new ApiError(409, JSON.stringify({ error: 'already closed' })))
+  await click('Close report')
+  await click('Fixed', dialog()!)
+  mocks.agentFeedback.mockRejectedValueOnce(new Error('offline'))
+  await click('Close report', dialog()!)
+  await click('Cancel', dialog()!)
+
+  mocks.agentFeedback.mockResolvedValue(page([report('two')], 1, 2))
+  await click('Try again')
+  expect(mocks.agentFeedback).toHaveBeenLastCalledWith(expect.objectContaining({ before: undefined }))
+  expect(container.textContent).not.toContain('message one')
+  expect(container.textContent).toContain('message two')
+})
+
+it('keeps the dialog open while its request runs', async () => {
+  let answer = () => {}
+  mocks.closeAgentFeedback.mockReturnValue(new Promise<void>((resolve) => (answer = resolve)))
+  await click('Close report')
+  await click('Fixed', dialog()!)
+  await click('Close report', dialog()!)
+  await act(async () => dialog()!.querySelector<HTMLButtonElement>('[aria-label="Close"]')!.click())
+  expect(dialog()).not.toBeNull()
+  await act(async () => answer())
+  expect(dialog()).toBeNull()
+})
+
+it('holds the filters while a report is reopened, and shows a newer closing instead of undoing it', async () => {
+  await click('Closed · 1')
+  let refuse = (_: Error) => {}
+  mocks.reopenAgentFeedback.mockReturnValue(new Promise((_, reject) => (refuse = reject)))
+  await click('Reopen')
+  expect(button('Open · 2').disabled).toBe(true)
+  expect(button('Issues · 1').disabled).toBe(true)
+
+  mocks.agentFeedback.mockResolvedValue(page([report('done', { closedAt: 3, closedReason: 'fixed' })], 2, 1))
+  await act(async () => refuse(new ApiError(409, JSON.stringify({ error: 'closed again since' }))))
+  expect(button('Open · 2').disabled).toBe(false)
+  expect(container.textContent).toContain('It was closed again since')
+  expect(container.textContent).toContain('Fixed')
 })

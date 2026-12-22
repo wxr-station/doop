@@ -225,12 +225,22 @@ export async function closeAgentFeedback(
   return existing ? 'already_closed' : 'not_found'
 }
 
-/** Opens a report again, forgetting how it was closed. False when there is no such report. */
-export async function reopenAgentFeedback(id: string): Promise<boolean> {
+/** Opens a report again, forgetting how it was closed. `closedAt` is the closing
+ *  the admin saw: a newer one by another admin is kept. */
+export async function reopenAgentFeedback(
+  id: string,
+  closedAt: number,
+): Promise<'open' | 'closed_again' | 'not_found'> {
   const reopened = await db
     .update(agentFeedback)
     .set({ closedAt: null, closedReason: null, closedNote: null, closedBy: null })
-    .where(eq(agentFeedback.id, id))
+    .where(and(eq(agentFeedback.id, id), eq(agentFeedback.closedAt, closedAt)))
     .returning({ id: agentFeedback.id })
-  return reopened.length > 0
+  if (reopened.length) return 'open'
+  const [existing] = await db
+    .select({ closedAt: agentFeedback.closedAt })
+    .from(agentFeedback)
+    .where(eq(agentFeedback.id, id))
+  if (!existing) return 'not_found'
+  return existing.closedAt === null ? 'open' : 'closed_again'
 }

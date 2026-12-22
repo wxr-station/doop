@@ -37,25 +37,26 @@ export function CloseFeedbackModal({
   const [reason, setReason] = useState<AgentFeedbackCloseReason | null>(null)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [failure, setFailure] = useState<'failed' | 'already_closed' | null>(null)
+  const alreadyClosed = failure === 'already_closed'
 
   async function submit() {
-    if (!reason || busy) return
+    if (!reason || busy || alreadyClosed) return
     setBusy(true)
-    setError(null)
+    setFailure(null)
     try {
       await adminApi.closeAgentFeedback(reportId, { reason, note: note.trim() || undefined })
       onClosed()
     } catch (e) {
-      const alreadyClosed = e instanceof ApiError && e.status === 409
-      setError(t(alreadyClosed ? 'admin.feedbackCloseAlready' : 'admin.feedbackCloseFailed'))
-      if (alreadyClosed) onStale()
+      const stale = e instanceof ApiError && e.status === 409
+      setFailure(stale ? 'already_closed' : 'failed')
       setBusy(false)
+      if (stale) onStale()
     }
   }
 
   return (
-    <Modal onClose={onClose} size="sm">
+    <Modal onClose={() => !busy && onClose()} size="sm">
       <ModalTitle>{t('admin.feedbackCloseTitle')}</ModalTitle>
       <ModalLede>{t('admin.feedbackCloseLede')}</ModalLede>
       <form
@@ -91,12 +92,16 @@ export function CloseFeedbackModal({
             onChange={(e) => setNote(e.target.value)}
           />
         </Field>
-        {error && <p className="text-body text-accent-ink">{error}</p>}
+        {failure && (
+          <p className="text-body text-accent-ink">
+            {t(alreadyClosed ? 'admin.feedbackCloseAlready' : 'admin.feedbackCloseFailed')}
+          </p>
+        )}
         <ModalActions className="mt-2">
           <Button type="button" variant="bare" disabled={busy} onClick={onClose}>
             {t('common.cancel')}
           </Button>
-          <Button type="submit" variant="primary" disabled={busy || !reason}>
+          <Button type="submit" variant="primary" disabled={busy || !reason || alreadyClosed}>
             {t('admin.feedbackClose')}
           </Button>
         </ModalActions>

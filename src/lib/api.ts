@@ -1470,7 +1470,9 @@ export const adminApi = {
   },
   closeAgentFeedback: (id: string, closing: { reason: AgentFeedbackCloseReason; note?: string }) =>
     req(`/api/admin/agent-feedback/${id}/close`, { method: 'POST', body: JSON.stringify(closing) }),
-  reopenAgentFeedback: (id: string) => req(`/api/admin/agent-feedback/${id}/reopen`, { method: 'POST' }),
+  /** `closedAt` is the closing being undone, so a newer one is not lost */
+  reopenAgentFeedback: (id: string, closedAt: number) =>
+    req(`/api/admin/agent-feedback/${id}/reopen`, { method: 'POST', body: JSON.stringify({ closedAt }) }),
 
   /* better-auth's own endpoints, not ours: they swap the session cookie, so
      every caller reloads afterwards rather than trying to reconcile state. */

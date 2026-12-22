@@ -61,7 +61,7 @@ it('lets instance admins alone close and reopen a report', async () => {
   const openBefore = await openCount()
 
   expect((await member.post(`${path}/close`, { reason: 'fixed' })).status).toBe(404)
-  expect((await member.post(`${path}/reopen`, {})).status).toBe(404)
+  expect((await member.post(`${path}/reopen`, { closedAt: 1 })).status).toBe(404)
   expect((await admin.post(`${path}/close`, { reason: 'bored' })).status).toBe(400)
   expect((await admin.post(`${path}/close`, { reason: 'fixed', note: 'x'.repeat(501) })).status).toBe(400)
   expect((await list('open')).reports).toHaveLength(1)
@@ -76,9 +76,12 @@ it('lets instance admins alone close and reopen a report', async () => {
   })
   expect(await openCount()).toBe(openBefore - 1)
 
-  expect((await member.post(`${path}/reopen`, {})).status).toBe(404)
+  expect((await member.post(`${path}/reopen`, { closedAt: 1 })).status).toBe(404)
+  const [closed] = (await list('closed')).reports
+  expect((await admin.post(`${path}/reopen`, {})).status).toBe(400)
+  expect((await admin.post(`${path}/reopen`, { closedAt: closed!.closedAt! - 1 })).status).toBe(409)
   expect((await list('closed')).reports).toHaveLength(1)
-  expect((await admin.post(`${path}/reopen`, {})).status).toBe(200)
+  expect((await admin.post(`${path}/reopen`, { closedAt: closed!.closedAt })).status).toBe(200)
   expect((await list('open')).reports[0]).toMatchObject({ closedAt: null, closedReason: null })
   expect(await openCount()).toBe(openBefore)
   expect((await admin.post('/api/admin/agent-feedback/nope/close', { reason: 'fixed' })).status).toBe(404)

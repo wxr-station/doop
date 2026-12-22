@@ -448,7 +448,7 @@ page: [INDEX.md](INDEX.md).
   the search. A report is open while its `closed_at` is null (migration 0091). An instance admin closes it with
   `POST …/:id/close` (`reason`: `fixed`, `already_fixed`, `not_a_bug`, `wont_do`; an optional `note` of up to
   500 characters), which keeps who and when; a second close is a 409 and changes nothing. `POST …/:id/reopen`
-  clears all of it. The page starts on the open reports and the rail counts only those. Agents cannot close
+  clears all of it, given the `closedAt` the admin saw: a newer closing is a 409 and stays. The page starts on the open reports and the rail counts only those. Agents cannot close
   reports and nothing deletes them. Reports never reach the humans on a canvas. Tests:
   `agentFeedback.test.ts`, `agentFeedback.server.test.ts` (separate HTTP requests),
   `agentFeedbackClosingMigration.fast.test.ts`, `adminAgentFeedback.test.tsx` (the page).

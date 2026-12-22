@@ -540,11 +540,14 @@ function AgentFeedbackList({ q, onChanged }: { q: string; onChanged: () => void 
   const [state, setState] = useState<AgentFeedbackState>('open')
   const [kind, setKind] = useState<KindFilter>('all')
   const [search, setSearch] = useState(q.trim())
+  /* the report being reopened: the list stays as it is until the answer is in */
+  const [reopening, setReopening] = useState<string | null>(null)
   /* one request per pause in typing, not per keystroke */
   useEffect(() => {
+    if (reopening) return
     const timer = setTimeout(() => setSearch(q.trim()), 250)
     return () => clearTimeout(timer)
-  }, [q])
+  }, [q, reopening])
   /* a new filter or search starts the pages over: a fresh FeedbackPages */
   return (
     <FeedbackPages
@@ -554,6 +557,8 @@ function AgentFeedbackList({ q, onChanged }: { q: string; onChanged: () => void 
       search={search}
       onState={setState}
       onKind={setKind}
+      reopening={reopening}
+      onReopening={setReopening}
       onChanged={onChanged}
     />
   )
@@ -582,6 +587,8 @@ function FeedbackPages({
   search,
   onState,
   onKind,
+  reopening,
+  onReopening,
   onChanged,
 }: {
   state: AgentFeedbackState
@@ -589,6 +596,8 @@ function FeedbackPages({
   search: string
   onState: (state: AgentFeedbackState) => void
   onKind: (kind: KindFilter) => void
+  reopening: string | null
+  onReopening: (id: string | null) => void
   onChanged: () => void
 }) {
   const t = useT()
@@ -597,13 +606,14 @@ function FeedbackPages({
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
   const [closing, setClosing] = useState<AdminAgentFeedback | null>(null)
-  const [reopening, setReopening] = useState<string | null>(null)
-  const [reopenFailed, setReopenFailed] = useState<string | null>(null)
+  const [reopenError, setReopenError] = useState<{ id: string; message: PlainMessageKey } | null>(null)
   const busy = loading || reopening !== null
 
   function load(before?: AdminAgentFeedback) {
     setLoading(true)
     setFailed(false)
+    /* starting over: a retry after a failure must not carry on from old rows */
+    if (!before) setReports([])
     adminApi
       .agentFeedback({ state, kind: kind === 'all' ? undefined : kind, q: search || undefined, before })
       .then((next) => {
@@ -621,41 +631,44 @@ function FeedbackPages({
      list, and the next page still starts after the last report shown */
   function moved(report: AdminAgentFeedback) {
     const left = reports.filter((r) => r.id !== report.id)
-    setReports(left)
+    setReports((shown) => shown.filter((r) => r.id !== report.id))
     setPage((shown) => shown && withoutMoved(shown, report))
     if (left.length === 0 && page?.hasMore) load()
     onChanged()
   }
 
-  async function reopen(report: AdminAgentFeedback) {
-    setReopening(report.id)
-    setReopenFailed(null)
+  async function reopen(report: AdminAgentFeedback, closedAt: number) {
+    onReopening(report.id)
+    setReopenError(null)
     try {
-      await adminApi.reopenAgentFeedback(report.id)
+      await adminApi.reopenAgentFeedback(report.id, closedAt)
       moved(report)
-    } catch {
-      setReopenFailed(report.id)
+    } catch (e) {
+      const stale = e instanceof ApiError && e.status === 409
+      setReopenError({ id: report.id, message: stale ? 'admin.feedbackReopenStale' : 'admin.feedbackReopenFailed' })
+      if (stale) load()
     } finally {
-      setReopening(null)
+      onReopening(null)
     }
   }
 
   const counts = page?.counts[state]
   const total = counts ? sumKinds(counts) : null
-  if (page && !search && sumKinds(page.counts.open) + sumKinds(page.counts.closed) === 0)
-    return <p className="mt-7 text-copy text-ink-soft">{t('admin.feedbackEmpty')}</p>
+  const nowhere = page !== null && sumKinds(page.counts.open) + sumKinds(page.counts.closed) === 0
+  if (nowhere && !search) return <p className="mt-7 text-copy text-ink-soft">{t('admin.feedbackEmpty')}</p>
   return (
     <>
       <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2.5">
         <Segmented
           aria-label={t('admin.feedbackState')}
           value={state}
+          disabled={reopening !== null}
           onValueChange={(next) => onState(next as AgentFeedbackState)}
         >
-          <SegmentedItem value="open">
+          <SegmentedItem value="open" className="whitespace-nowrap">
             {t('admin.feedbackOpen', { count: page ? sumKinds(page.counts.open) : '…' })}
           </SegmentedItem>
-          <SegmentedItem value="closed">
+          <SegmentedItem value="closed" className="whitespace-nowrap">
             {t('admin.feedbackClosed', { count: page ? sumKinds(page.counts.closed) : '…' })}
           </SegmentedItem>
         </Segmented>
@@ -663,6 +676,7 @@ function FeedbackPages({
           className="gap-1.5"
           aria-label={t('admin.feedbackKind')}
           value={kind}
+          disabled={reopening !== null}
           onValueChange={(next) => next && onKind(next as KindFilter)}
         >
           <ToggleChipItem value="all" size="sm">
@@ -691,14 +705,12 @@ function FeedbackPages({
                   size="sm"
                   className="ml-auto"
                   disabled={busy}
-                  onClick={() => (f.closedAt === null ? setClosing(f) : void reopen(f))}
+                  onClick={() => (f.closedAt === null ? setClosing(f) : void reopen(f, f.closedAt))}
                 >
                   {f.closedAt === null ? t('admin.feedbackClose') : t('admin.feedbackReopen')}
                 </Button>
               </div>
-              {reopenFailed === f.id && (
-                <p className="mt-1.5 text-body text-accent-ink">{t('admin.feedbackReopenFailed')}</p>
-              )}
+              {reopenError?.id === f.id && <p className="mt-1.5 text-body text-accent-ink">{t(reopenError.message)}</p>}
               <p className="mt-1.5 text-copy whitespace-pre-wrap text-ink">{f.message}</p>
               <MetaLine className="mt-1.5">
                 <span>{f.agentName ?? t('admin.unnamedAgent')}</span>
@@ -715,7 +727,11 @@ function FeedbackPages({
       {page && !loading && !failed && reports.length === 0 && (
         <p className="mt-4 text-copy text-ink-soft">
           {t(
-            search ? 'admin.feedbackNoMatch' : state === 'open' ? 'admin.feedbackNoneOpen' : 'admin.feedbackNoneClosed',
+            nowhere
+              ? 'admin.feedbackNoMatch'
+              : state === 'open'
+                ? 'admin.feedbackNoneOpen'
+                : 'admin.feedbackNoneClosed',
           )}
         </p>
       )}
