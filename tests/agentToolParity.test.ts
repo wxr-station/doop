@@ -3,7 +3,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { TOOL_SHAPES, type ToolShape } from '../server/agentToolShapes.ts'
-import { COMPONENT_TOOL_NAMES } from '../server/componentTools.ts'
+import { codeSchema, COMPONENT_TOOL_NAMES } from '../server/componentTools.ts'
 import { optionalMcpTools } from '../server/optionalExtensions.ts'
 import { buildMcpServer } from '../server/mcp.ts'
 import { RESIDENT_TOOL_NAMES, RESIDENT_TOOLS } from '../server/resident.ts'
@@ -238,6 +238,12 @@ it('sends an object of free keys without propertyNames, as it always was sent', 
   const text = JSON.stringify(schemas)
   expect(text).toContain('"additionalProperties":{"type":"string"}')
   expect(text).not.toContain('propertyNames')
+})
+
+it('still refuses a marker attribute that is no attribute name', () => {
+  const marked = (attribute: string) => ({ rendered: { classes: ['ui-button'], props: { [attribute]: 'variant' } } })
+  expect(codeSchema.safeParse(marked('data-variant')).success).toBe(true)
+  expect(codeSchema.safeParse(marked('not a name')).success).toBe(false)
 })
 
 it('gives a parameter on both surfaces the same type, bounds and requiredness', async () => {
