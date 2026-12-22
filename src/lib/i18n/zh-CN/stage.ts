@@ -117,6 +117,7 @@ export const stage: Catalog['stage'] = {
   saving: '保存中…',
   approvalWait: '请等待更改保存完成后再批准。',
   approvalApproversOnly: '只有审批人可以在此批准画框。',
+  statusOfSelection: '应用于所选的全部 {count} 个画框。',
 
   /* comments */
   commentOnElement: '对此元素发表评论…',

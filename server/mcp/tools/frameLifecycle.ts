@@ -4,31 +4,45 @@ import { store } from '../../store.ts'
 import { TOOL_SHAPES } from '../../agentToolShapes.ts'
 import { listedFrameVersions } from '../../sharedToolHandlers.ts'
 import { runCanvasWrite } from '../../canvasWrites.ts'
+import { NO_STATUS_TARGET, setStatusOfFrames, statusTargets } from '../../agentFrameStatus.ts'
 import { canApproveCanvas } from '../../access.ts'
 import { captureFeature } from '../../featureEvents.ts'
 import { frameSummary } from '../../canvasOverview.ts'
 import { text, textWithNudge, REVIEW_NUDGE, err } from '../responses.ts'
 import { agentName, type ToolContext } from '../context.ts'
+import type { Frame } from '../../../shared/types.ts'
 
 export function registerFrameLifecycleTools(server: McpServer, ctx: ToolContext): void {
-  const { owner, ownerId, actorFrom, frameFor, noFrame, withFeedback, arrive } = ctx
+  const { owner, ownerId, actorFrom, frameFor, noFrame, noFrameNote, withFeedback, arrive } = ctx
 
   server.registerTool(
     'set_frame_approval',
     {
       title: 'Set a frame’s status',
       description:
-        'Set a frame\'s status for the person you work for: one of the canvas\'s frameStatuses (get_canvas), named by its name (e.g. "Ready for review", "Approved", "Implemented") or category (draft, review, approved, done; "ready_for_dev" reads as approved). Entering an approved or done status signs off the current design for implementation. Only when a human asks you to: never sign off or move your own designs on your own initiative, and never to get past a review. The status is recorded as theirs, set through you (approval.approvedBy is the person, approval.approvedVia your agent_name), and it starts any status automations on the canvas just as a human change does. Editing the HTML or size of a signed-off frame afterwards moves it to the first review status.',
+        'Set the status of a frame (frame_id), or of several frames of one canvas at once (frame_ids), for the person you work for: one of the canvas\'s frameStatuses (get_canvas), named by its name (e.g. "Ready for review", "Approved", "Implemented") or category (draft, review, approved, done; "ready_for_dev" reads as approved). Entering an approved or done status signs off the current design for implementation. Only when a human asks you to: never sign off or move your own designs on your own initiative, and never to get past a review. The status is recorded as theirs, set through you (approval.approvedBy is the person, approval.approvedVia your agent_name), and it starts any status automations on the canvas just as a human change does. Editing the HTML or size of a signed-off frame afterwards moves it to the first review status.',
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       inputSchema: {
         ...TOOL_SHAPES.set_frame_approval,
         agent_name: agentName,
       },
     },
-    async ({ frame_id, status, agent_name }) => {
+    async ({ frame_id, frame_ids, status, agent_name }) => {
       if (!ownerId || !owner) return err('this connection is not signed in to a Doop account')
-      const found = await frameFor(frame_id, 'edit')
-      if (!found) return noFrame(frame_id)
+      const several = !!frame_ids?.length
+      const targets = statusTargets({ frame_id, frame_ids })
+      const refused = new Map<string, string>()
+      let found: Frame | undefined
+      for (const id of targets) {
+        const frame = await frameFor(id, 'edit')
+        found ??= frame
+        if (!frame) refused.set(id, noFrameNote(id))
+        else if (frame.canvasId !== found?.canvasId)
+          refused.set(id, 'on another canvas than the first frame: set its status in a call of its own')
+      }
+      const [first] = targets
+      if (!first) return err(NO_STATUS_TARGET)
+      if (!found) return several ? err([...refused.values()].join('; ')) : noFrame(first)
       const approving = store.getCanvas(found.canvasId)
       if (!approving || !(await canApproveCanvas(ownerId, approving)))
         return err(
@@ -36,13 +50,13 @@ export function registerFrameLifecycleTools(server: McpServer, ctx: ToolContext)
         )
       const actor = actorFrom(agent_name)
       arrive(found.canvasId, agent_name)
-      const result = await runCanvasWrite(found.canvasId, {
-        type: 'agent-approval',
-        frameId: frame_id,
-        status,
-        user: { id: ownerId, name: owner },
-        actor,
-      })
+      const write = { status, user: { id: ownerId, name: owner }, actor }
+      if (several) {
+        const outcome = await setStatusOfFrames(found.canvasId, targets, write, refused)
+        const answer = text(outcome)
+        return await withFeedback(outcome.moved ? answer : { ...answer, isError: true }, found.canvasId, actor)
+      }
+      const result = await runCanvasWrite(found.canvasId, { type: 'agent-approval', frameId: first, ...write })
       if (!result.ok) return err(result.error)
       return await withFeedback(
         text({ ok: true, status: result.status.name, frame: frameSummary(result.frame) }),

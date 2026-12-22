@@ -215,6 +215,64 @@ it('lets an agent set approval in its person’s name', async () => {
   expect(refused.isError).toBe(true)
 })
 
+it('lets an agent set several frames of a canvas at once, and answers for each', async () => {
+  const { canvas, frame } = await create()
+  const second: Frame = await (
+    await owner.post(`/api/canvases/${canvas.id}/frames`, { name: 'Receipt', html: '<h1>Receipt</h1>' })
+  ).json()
+  const { frame: elsewhere } = await create()
+  const theirs: Canvas = await (await stranger.post('/api/canvases', { name: 'Private' })).json()
+  const hidden: Frame = await (
+    await stranger.post(`/api/canvases/${theirs.id}/frames`, { name: 'X', html: '<p>x</p>' })
+  ).json()
+
+  const done = await callTool('set_frame_approval', {
+    frame_ids: [frame.id, second.id, frame.id],
+    status: 'Approved',
+    agent_name: 'Reviewer',
+  })
+  expect(done).toEqual({
+    ok: true,
+    moved: 2,
+    failed: 0,
+    frames: [
+      { frame_id: frame.id, ok: true, name: 'Checkout', status: 'Approved' },
+      { frame_id: second.id, ok: true, name: 'Receipt', status: 'Approved' },
+    ],
+  })
+  for (const f of [frame, second])
+    expect((await read(f)).approval).toMatchObject({ approvedBy: 'Review Owner', approvedVia: 'Reviewer' })
+
+  /* a missing frame, one the account cannot reach and one of another canvas are refused beside the ones that move */
+  const partial = await callTool('set_frame_approval', {
+    frame_id: frame.id,
+    frame_ids: ['missing', hidden.id, elsewhere.id, second.id],
+    status: 'draft',
+    agent_name: 'Reviewer',
+  })
+  expect(partial).toMatchObject({ ok: false, moved: 2, failed: 3 })
+  expect(partial.frames).toEqual([
+    { frame_id: frame.id, ok: true, name: 'Checkout', status: 'Draft' },
+    { frame_id: 'missing', ok: false, error: expect.stringContaining('no frame with id missing') },
+    { frame_id: hidden.id, ok: false, error: expect.stringContaining('no frame with id') },
+    { frame_id: elsewhere.id, ok: false, error: expect.stringContaining('another canvas') },
+    { frame_id: second.id, ok: true, name: 'Receipt', status: 'Draft' },
+  ])
+  expect((await read(frame)).approval).toBeFalsy()
+  expect((await read(elsewhere)).approval).toBeFalsy()
+
+  for (const refused of [
+    { frame_ids: [frame.id, second.id], status: 'No such status' },
+    { frame_ids: ['missing', hidden.id], status: 'draft' },
+    { frame_ids: [], status: 'draft' },
+    { status: 'draft' },
+    { frame_ids: Array.from({ length: 51 }, (_, i) => `f${i}`), status: 'draft' },
+  ]) {
+    const result = await agent.callTool({ name: 'set_frame_approval', arguments: { ...refused, agent_name: 'R' } })
+    expect(result.isError, JSON.stringify(refused)).toBe(true)
+  }
+})
+
 it('copies approved screens as drafts on duplicated pages and canvases', async () => {
   const { canvas, frame } = await create()
   await approve(frame)

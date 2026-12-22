@@ -14,6 +14,7 @@ import { setFramesStatus } from '../src/lib/frameApproval'
 import { DEFAULT_FRAME_STATUSES } from '../shared/frameStatuses'
 import { useStore } from '../src/lib/store'
 import { useFrameSaves } from '../src/lib/frameSaves'
+import { editorSession } from '../src/lib/editorSession'
 
 vi.mock('../src/lib/posthog', () => ({ posthog: { capture: vi.fn() } }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -47,11 +48,11 @@ const approved: Frame = {
 let root: Root
 let container: HTMLDivElement
 
-function Control({ unsaved = false }: { unsaved?: boolean }) {
+function Control() {
   const current = useStore((s) => s.canvas!.frames[0]!)
   return (
     <TooltipProvider delayDuration={0}>
-      <FrameApprovalControl frame={current} hasUnsavedChanges={unsaved} />
+      <FrameApprovalControl frame={current} />
     </TooltipProvider>
   )
 }
@@ -80,6 +81,15 @@ function approveHeld() {
   key(option('Approved'), 'Escape')
   return held
 }
+/** The same for the picker of several selected frames. */
+function approveHeldForGroup() {
+  const group = container.querySelector<HTMLButtonElement>('[role="combobox"]')!
+  act(() => group.focus())
+  key(group, 'ArrowDown')
+  const held = option('Approved').hasAttribute('data-disabled')
+  key(option('Approved'), 'Escape')
+  return held
+}
 async function choose(name: string) {
   open()
   await act(async () => key(option(name), 'Enter'))
@@ -87,8 +97,9 @@ async function choose(name: string) {
 
 beforeEach(() => {
   useStore.getState().setCanvas({ id: 'c', name: 'Canvas', frames: [frame], createdAt: 1, updatedAt: 10 })
-  useStore.setState({ streams: {}, notice: null })
+  useStore.setState({ streams: {}, notice: null, selectedIds: [] })
   useFrameSaves.setState({ pending: {} })
+  editorSession().htmlDrafts.setState({}, true)
   Element.prototype.scrollIntoView ??= () => {}
   container = document.createElement('div')
   document.body.appendChild(container)
@@ -147,7 +158,7 @@ it('shows a reopened sign-off after a remote edit and holds sign-off during stre
   key(option('Draft'), 'Escape')
   act(() => {
     useStore.setState({ streams: {} })
-    root.render(<Control unsaved />)
+    editorSession().htmlDrafts.setState({ f: { html: '<p>Unsaved</p>', state: 'dirty' } })
   })
   open()
   expect(option('Approved').hasAttribute('data-disabled')).toBe(true)
@@ -209,6 +220,80 @@ it('reports partial batch failures without claiming every selected screen was ap
   expect(useStore.getState().canvas!.frames[0]!.approval?.status).toBe('ready_for_dev')
   expect(useStore.getState().canvas!.frames[1]!.approval).toBeUndefined()
   expect(useStore.getState().notice?.text).toContain('1 of 2 screens updated.')
+})
+
+it('sets the status of every selected frame, and says how many', async () => {
+  const second = { ...approved, id: 'second' }
+  act(() => {
+    useStore.getState().upsertFrame(second)
+    useStore.setState({ selectedIds: ['second', 'f'] })
+  })
+  const group = () => container.querySelector<HTMLButtonElement>('[role="combobox"]')!
+  expect(group().getAttribute('aria-label')).toBe('Set status of 2 frames')
+  expect(group().textContent).toBe('Mixed')
+  expect(container.textContent).toContain('Applies to all 2 selected frames.')
+
+  /* a change still saving in either frame holds back the sign-off for both */
+  act(() => useFrameSaves.setState({ pending: { second: 1 } }))
+  act(() => group().focus())
+  key(group(), 'ArrowDown')
+  expect(option('Implemented').hasAttribute('data-disabled')).toBe(true)
+  key(option('Draft'), 'Escape')
+  act(() => useFrameSaves.setState({ pending: {} }))
+
+  const save = vi.spyOn(api, 'setFrameStatus').mockImplementation(async (id) => ({ ...approved, id, updatedAt: 12 }))
+  act(() => group().focus())
+  key(group(), 'ArrowDown')
+  await act(async () => key(option('Approved'), 'Enter'))
+  expect(save.mock.calls).toEqual([
+    ['f', 'approved', 10],
+    ['second', 'approved', 11],
+  ])
+  expect(group().textContent).toBe('Approved')
+
+  /* a frame outside the selection is changed alone */
+  act(() => useStore.setState({ selectedIds: ['second'] }))
+  expect(group().getAttribute('aria-label')).toBe('Status')
+})
+
+it('never signs off a selected frame whose HTML edit failed to save', async () => {
+  act(() => {
+    useStore.getState().upsertFrame({ ...frame, id: 'second' })
+    useStore.setState({ selectedIds: ['second', 'f'] })
+    editorSession().htmlDrafts.setState({ second: { html: '<p>Unsaved</p>', state: 'dirty' } })
+  })
+  expect(approveHeldForGroup()).toBe(true)
+  const save = vi.spyOn(api, 'setFrameStatus').mockResolvedValue(approved)
+  await act(async () => setFramesStatus(useStore.getState().canvas!.frames, APPROVED))
+  expect(save.mock.calls.map(([id]) => id)).toEqual(['f'])
+})
+
+it('stays busy for a frame of a batch still saving when another frame is shown', async () => {
+  let finish!: (result: Frame) => void
+  vi.spyOn(api, 'setFrameStatus').mockImplementation(() => new Promise((resolve) => (finish = resolve)))
+  let batch!: Promise<void>
+  act(() => {
+    batch = setFramesStatus([frame], APPROVED)
+    root.render(<Control key="shown again" />)
+  })
+  expect(picker().disabled).toBe(true)
+  await act(async () => {
+    finish(approved)
+    await batch
+  })
+  expect(picker().disabled).toBe(false)
+})
+
+it('leaves shapes selected beside frames out of the status change', async () => {
+  const shape = { ...frame, id: 'shape', html: '<body data-doop-canvas-element="true"><svg></svg></body>' }
+  act(() => {
+    useStore.getState().upsertFrame(shape)
+    useStore.setState({ selectedIds: ['f', 'shape'] })
+  })
+  expect(picker().getAttribute('aria-label')).toBe('Status')
+  const save = vi.spyOn(api, 'setFrameStatus').mockResolvedValue(approved)
+  await choose('Approved')
+  expect(save.mock.calls.map(([id]) => id)).toEqual(['f'])
 })
 
 it('blocks context-menu approval from the first HTML keystroke until the debounced save completes', async () => {

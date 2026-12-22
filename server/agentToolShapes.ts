@@ -45,6 +45,9 @@ export const frameScreenshotParameters = z.object({
     ),
 })
 
+/** The most frames one set_frame_approval call lists. */
+const MAX_STATUS_FRAMES = 50
+
 const pageId = (description: string) => z.string().optional().describe(description)
 
 const exportScale = (description: string) =>
@@ -341,7 +344,14 @@ export const TOOL_SHAPES = {
     rotation: z.number().optional().describe('Degrees clockwise about its centre; 0 straightens it'),
   },
   set_frame_approval: {
-    frame_id: z.string(),
+    frame_id: z.string().optional().describe('The frame to move. For several at once, pass frame_ids'),
+    frame_ids: z
+      .array(z.string())
+      .max(MAX_STATUS_FRAMES)
+      .optional()
+      .describe(
+        `Several frames of one canvas to move to the same status in this call (up to ${MAX_STATUS_FRAMES}). The answer says for each frame whether it moved`,
+      ),
     status: z
       .string()
       .min(1)

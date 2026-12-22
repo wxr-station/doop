@@ -203,7 +203,9 @@ page: [INDEX.md](INDEX.md).
   marks the agent present and adds the feedback waiting for it; the Doop Agent counts what the call delivered
   (`arranged`, `tokenWrites`). Every other shared tool keeps a handler on each surface. For some the work differs: `reply_to_comment`
   (MCP meters an @mention of the Doop Agent; a run hands the thread back), `set_frame_approval` (the connected
-  account over MCP; the person who asked in a run, never an automation),
+  account over MCP; the person who asked in a run, never an automation; several frames of one canvas through
+  `frame_ids`, up to 50, answered frame by frame by `setStatusOfFrames` in `server/agentFrameStatus.ts`, an error
+  only when none moved),
   `report_issue`/`share_feedback` (no canvas needed over MCP), the frame versions (`list_frame_versions`,
   `restore_frame_version`: MCP names a frame and checks its canvas; a run reaches its own canvas's frames, and a
   restore is a frame change it must look at; both list through `listedFrameVersions`) and the PostHog tools (an

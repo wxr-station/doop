@@ -338,7 +338,7 @@ const TOOLS: Anthropic.Tool[] = [
   {
     name: 'set_frame_approval',
     description:
-      'Move a frame to one of the canvas\'s frame statuses (by name, such as "Ready for review", "Approved" or "Implemented", or by category: draft, review, approved, done) for the person who asked you. Only when they explicitly ask for that: never sign off your own designs unasked. The status is recorded as theirs, set through you, and starts any status automations on the canvas like a human change. Editing the HTML or size of a signed-off frame afterwards moves it back to review.',
+      'Move a frame (frame_id), or several at once (frame_ids), to one of the canvas\'s frame statuses (by name, such as "Ready for review", "Approved" or "Implemented", or by category: draft, review, approved, done) for the person who asked you. Only when they explicitly ask for that: never sign off your own designs unasked. The status is recorded as theirs, set through you, and starts any status automations on the canvas like a human change. Editing the HTML or size of a signed-off frame afterwards moves it back to review.',
     input_schema: jsonSchemaOf(SHARED_PARAMETERS.set_frame_approval),
   },
   {
