@@ -1,4 +1,4 @@
-import { and, count, desc, eq, ilike, inArray, lt, or, type SQL } from 'drizzle-orm'
+import { and, count, desc, eq, ilike, inArray, isNotNull, isNull, lt, or, type SQL } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { db } from './db/index.ts'
 import { agentFeedback } from './db/schema.ts'
@@ -8,9 +8,12 @@ import { agentReport } from './glassray.ts'
 import {
   MAX_AGENT_FEEDBACK_CHARS,
   type AgentFeedbackCategory,
+  type AgentFeedbackCloseReason,
+  type AgentFeedbackCounts,
   type AgentFeedbackKind,
   type AgentFeedbackReport,
   type AgentFeedbackSource,
+  type AgentFeedbackState,
 } from '../shared/agentFeedback.ts'
 import { rateLimiter } from './rateLimit.ts'
 
@@ -104,6 +107,8 @@ export async function recordAgentFeedback(input: AgentFeedbackInput): Promise<Re
 const AGENT_FEEDBACK_PAGE_SIZE = 50
 
 export interface AgentFeedbackQuery {
+  /** both open and closed reports when absent */
+  state?: AgentFeedbackState
   kind?: AgentFeedbackKind
   /** matched against the message, category, tool, agent, client and the account's name or email */
   q?: string
@@ -114,8 +119,8 @@ export interface AgentFeedbackQuery {
 
 export interface AgentFeedbackPage {
   reports: AgentFeedbackReport[]
-  /** reports matching q, by kind, regardless of the kind filter and paging */
-  counts: Record<AgentFeedbackKind, number>
+  /** reports matching q, regardless of the state and kind filters and paging */
+  counts: AgentFeedbackCounts
   hasMore: boolean
 }
 
@@ -137,6 +142,11 @@ function matching(q: string | undefined): SQL | undefined {
   )
 }
 
+function inState(state: AgentFeedbackState | undefined): SQL | undefined {
+  if (!state) return undefined
+  return state === 'open' ? isNull(agentFeedback.closedAt) : isNotNull(agentFeedback.closedAt)
+}
+
 /** One page of reports, newest first, for the admin page. */
 export async function listAgentFeedback(query: AgentFeedbackQuery = {}): Promise<AgentFeedbackPage> {
   const limit = query.limit ?? AGENT_FEEDBACK_PAGE_SIZE
@@ -144,6 +154,7 @@ export async function listAgentFeedback(query: AgentFeedbackQuery = {}): Promise
   const before = query.before
   const where = and(
     search,
+    inState(query.state),
     query.kind ? eq(agentFeedback.kind, query.kind) : undefined,
     before
       ? or(lt(agentFeedback.at, before.at), and(eq(agentFeedback.at, before.at), lt(agentFeedback.id, before.id)))
@@ -156,18 +167,70 @@ export async function listAgentFeedback(query: AgentFeedbackQuery = {}): Promise
       .where(where)
       .orderBy(desc(agentFeedback.at), desc(agentFeedback.id))
       .limit(limit + 1),
-    db.select({ kind: agentFeedback.kind, n: count() }).from(agentFeedback).where(search).groupBy(agentFeedback.kind),
+    db
+      .select({ kind: agentFeedback.kind, all: count(), closed: count(agentFeedback.closedAt) })
+      .from(agentFeedback)
+      .where(search)
+      .groupBy(agentFeedback.kind),
   ])
-  const counts: Record<AgentFeedbackKind, number> = { issue: 0, feedback: 0 }
-  for (const k of kinds) if (k.kind === 'issue' || k.kind === 'feedback') counts[k.kind] = k.n
+  const counts: AgentFeedbackCounts = { open: { issue: 0, feedback: 0 }, closed: { issue: 0, feedback: 0 } }
+  for (const { kind, all, closed } of kinds) {
+    if (kind !== 'issue' && kind !== 'feedback') continue
+    counts.open[kind] = all - closed
+    counts.closed[kind] = closed
+  }
   return {
     reports: rows.slice(0, limit).map((r) => ({
       ...r,
       kind: r.kind as AgentFeedbackKind,
       source: r.source as AgentFeedbackSource,
       category: r.category as AgentFeedbackCategory,
+      closedReason: r.closedReason as AgentFeedbackCloseReason | null,
     })),
     counts,
     hasMore: rows.length > limit,
   }
+}
+
+export async function countOpenAgentFeedback(): Promise<number> {
+  const [row] = await db.select({ n: count() }).from(agentFeedback).where(inState('open'))
+  return row?.n ?? 0
+}
+
+export interface AgentFeedbackClosing {
+  reason: AgentFeedbackCloseReason
+  note?: string
+  /** the instance admin's account */
+  closedBy: string
+}
+
+/** Closes an open report. One that is closed already keeps its reason and who
+ *  closed it: two admins on the same list must not overwrite each other. */
+export async function closeAgentFeedback(
+  id: string,
+  closing: AgentFeedbackClosing,
+): Promise<'closed' | 'already_closed' | 'not_found'> {
+  const closed = await db
+    .update(agentFeedback)
+    .set({
+      closedAt: Date.now(),
+      closedReason: closing.reason,
+      closedNote: closing.note?.trim() || null,
+      closedBy: closing.closedBy,
+    })
+    .where(and(eq(agentFeedback.id, id), inState('open')))
+    .returning({ id: agentFeedback.id })
+  if (closed.length) return 'closed'
+  const [existing] = await db.select({ id: agentFeedback.id }).from(agentFeedback).where(eq(agentFeedback.id, id))
+  return existing ? 'already_closed' : 'not_found'
+}
+
+/** Opens a report again, forgetting how it was closed. False when there is no such report. */
+export async function reopenAgentFeedback(id: string): Promise<boolean> {
+  const reopened = await db
+    .update(agentFeedback)
+    .set({ closedAt: null, closedReason: null, closedNote: null, closedBy: null })
+    .where(eq(agentFeedback.id, id))
+    .returning({ id: agentFeedback.id })
+  return reopened.length > 0
 }

@@ -2,7 +2,14 @@ import { expect, it, vi } from 'vitest'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { buildMcpServer } from '../server/mcp.ts'
-import { listAgentFeedback, recordAgentFeedback } from '../server/agentFeedback.ts'
+import {
+  closeAgentFeedback,
+  countOpenAgentFeedback,
+  listAgentFeedback,
+  recordAgentFeedback,
+  reopenAgentFeedback,
+} from '../server/agentFeedback.ts'
+import type { AgentFeedbackKind, AgentFeedbackState } from '../shared/agentFeedback.ts'
 
 vi.mock('../server/db/index.ts', async () => {
   const { migratedPglite } = await import('./support/pgliteSnapshot.ts')
@@ -111,7 +118,7 @@ it('pages through older reports and searches all of them, not just the first pag
   let before: { at: number; id: string } | undefined
   for (let pages = 0; pages < 5; pages++) {
     const page = await listAgentFeedback({ q: 'paged report', limit: 2, before })
-    expect(page.counts).toEqual({ issue: 5, feedback: 0 })
+    expect(page.counts).toEqual({ open: { issue: 5, feedback: 0 }, closed: { issue: 0, feedback: 0 } })
     seen.push(...page.reports.map((r) => r.message))
     const last = page.reports.at(-1)
     if (!page.hasMore || !last) break
@@ -123,4 +130,63 @@ it('pages through older reports and searches all of them, not just the first pag
   expect(oldest.reports.map((r) => r.message)).toEqual(['paged report 0'])
   expect((await listAgentFeedback({ q: 'paged report', kind: 'feedback' })).reports).toEqual([])
   expect((await listAgentFeedback({ q: '100%' })).reports).toEqual([])
+})
+
+async function record(message: string, kind: AgentFeedbackKind = 'issue'): Promise<string> {
+  const result = await recordAgentFeedback({ kind, source: 'mcp', category: 'other', message, userId: `by ${message}` })
+  if (!result.ok) throw new Error(result.error)
+  return result.id
+}
+
+it('closes a report with a reason, a note and who closed it, and reopens it clean', async () => {
+  const id = await record('closing cycle')
+  const stored = async () => (await listAgentFeedback({ q: 'closing cycle' })).reports[0]
+  expect(await stored()).toMatchObject({ closedAt: null, closedReason: null, closedNote: null, closedBy: null })
+  const openBefore = await countOpenAgentFeedback()
+
+  expect(await closeAgentFeedback(id, { reason: 'fixed', note: '  in the next release ', closedBy: 'admin-1' })).toBe(
+    'closed',
+  )
+  expect(await stored()).toMatchObject({
+    closedAt: expect.any(Number),
+    closedReason: 'fixed',
+    closedNote: 'in the next release',
+    closedBy: 'admin-1',
+  })
+  expect(await countOpenAgentFeedback()).toBe(openBefore - 1)
+
+  /* a second admin does not overwrite the first */
+  expect(await closeAgentFeedback(id, { reason: 'wont_do', closedBy: 'admin-2' })).toBe('already_closed')
+  expect(await stored()).toMatchObject({ closedReason: 'fixed', closedBy: 'admin-1' })
+
+  expect(await reopenAgentFeedback(id)).toBe(true)
+  expect(await stored()).toMatchObject({ closedAt: null, closedReason: null, closedNote: null, closedBy: null })
+  expect(await countOpenAgentFeedback()).toBe(openBefore)
+
+  expect(await closeAgentFeedback('no-such-report', { reason: 'fixed', closedBy: 'admin-1' })).toBe('not_found')
+  expect(await reopenAgentFeedback('no-such-report')).toBe(false)
+})
+
+it('pages, searches and counts open and closed reports apart', async () => {
+  for (let i = 0; i < 6; i++) {
+    const id = await record(`stateful report ${i}`, i < 4 ? 'issue' : 'feedback')
+    if (i % 2) await closeAgentFeedback(id, { reason: 'not_a_bug', closedBy: 'admin-1' })
+  }
+  const counts = { open: { issue: 2, feedback: 1 }, closed: { issue: 2, feedback: 1 } }
+  async function walk(state: AgentFeedbackState | undefined, kind?: AgentFeedbackKind): Promise<string[]> {
+    const seen: string[] = []
+    let before: { at: number; id: string } | undefined
+    for (;;) {
+      const page = await listAgentFeedback({ q: 'stateful report', state, kind, limit: 1, before })
+      expect(page.counts).toEqual(counts)
+      seen.push(...page.reports.map((r) => r.message.replace('stateful report ', '')))
+      before = page.reports.at(-1)
+      if (!page.hasMore) return seen.sort()
+    }
+  }
+  expect(await walk('open')).toEqual(['0', '2', '4'])
+  expect(await walk('closed')).toEqual(['1', '3', '5'])
+  expect(await walk('open', 'issue')).toEqual(['0', '2'])
+  expect(await walk('closed', 'feedback')).toEqual(['5'])
+  expect(await walk(undefined)).toEqual(['0', '1', '2', '3', '4', '5'])
 })

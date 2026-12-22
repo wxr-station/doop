@@ -30,7 +30,9 @@ import { Field } from '../components/ui/field'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select'
 import { Badge } from '../components/ui/badge'
 import { ToggleChipGroup, ToggleChipItem } from '../components/ui/toggle-chip'
-import type { AgentFeedbackKind } from '../../shared/agentFeedback'
+import { Segmented, SegmentedItem } from '../components/ui/segmented'
+import { CLOSE_REASON_LABEL, CloseFeedbackModal } from '../components/CloseFeedbackModal'
+import type { AgentFeedbackKind, AgentFeedbackState } from '../../shared/agentFeedback'
 import { SearchField } from '../components/ui/search-field'
 import { MetaLine, Tile, TileBody, TileCover } from '../components/ui/tile'
 import { Skeleton } from '../components/ui/skeleton'
@@ -79,7 +81,8 @@ const SEARCH_LABEL: Partial<Record<Tab, PlainMessageKey>> = {
 
 /**
  * The instance index: every canvas, every account. Read-only apart from
- * support fixes on an account (ban, add to a workspace) — the way to
+ * closing agent reports and support fixes on an account (ban, add to a
+ * workspace) — the way to
  * look inside someone's canvas is "view as", which hands you a real (but
  * read-only, 15-minute) session as its owner rather than granting admins a
  * privileged read path through the canvas gate.
@@ -100,15 +103,19 @@ export function Admin() {
   const [q, setQ] = useState('')
   const [denied, setDenied] = useState(false)
 
+  function loadStats() {
+    adminApi
+      .stats()
+      .then(setStats)
+      .catch(() => {})
+  }
+
   useEffect(() => {
     adminApi
       .canvases()
       .then(setData)
       .catch(() => setDenied(true))
-    adminApi
-      .stats()
-      .then(setStats)
-      .catch(() => {})
+    loadStats()
     adminApi
       .users()
       .then(setUsers)
@@ -314,7 +321,7 @@ export function Admin() {
               </div>
             </>
           ) : tab === 'feedback' ? (
-            <AgentFeedbackList q={q} />
+            <AgentFeedbackList q={q} onChanged={loadStats} />
           ) : tab === 'signin' ? (
             <SignInSettings />
           ) : (
@@ -526,9 +533,11 @@ function addFailureMessage(e: unknown, t: ReturnType<typeof useT>): string {
 type KindFilter = 'all' | AgentFeedbackKind
 
 /** What agents sent the Doop team: issues (report_issue) and ideas or praise
- *  (share_feedback). Search and the kind filter run on the server, so older
- *  reports stay findable; the list loads a page at a time. */
-function AgentFeedbackList({ q }: { q: string }) {
+ *  (share_feedback). Search and the state and kind filters run on the server,
+ *  so older reports stay findable; the list loads a page at a time.
+ *  `onChanged` runs when a report was closed or reopened. */
+function AgentFeedbackList({ q, onChanged }: { q: string; onChanged: () => void }) {
+  const [state, setState] = useState<AgentFeedbackState>('open')
   const [kind, setKind] = useState<KindFilter>('all')
   const [search, setSearch] = useState(q.trim())
   /* one request per pause in typing, not per keystroke */
@@ -537,29 +546,66 @@ function AgentFeedbackList({ q }: { q: string }) {
     return () => clearTimeout(timer)
   }, [q])
   /* a new filter or search starts the pages over: a fresh FeedbackPages */
-  return <FeedbackPages key={`${kind}\n${search}`} kind={kind} search={search} onKind={setKind} />
+  return (
+    <FeedbackPages
+      key={`${state}\n${kind}\n${search}`}
+      state={state}
+      kind={kind}
+      search={search}
+      onState={setState}
+      onKind={setKind}
+      onChanged={onChanged}
+    />
+  )
+}
+
+function sumKinds(counts: Record<AgentFeedbackKind, number>): number {
+  return counts.issue + counts.feedback
+}
+
+/** The page without a report that has just left the list for the other state. */
+function withoutMoved(page: AdminAgentFeedbackPage, moved: AdminAgentFeedback): AdminAgentFeedbackPage {
+  const { open, closed } = page.counts
+  const by = moved.closedAt === null ? 1 : -1
+  return {
+    ...page,
+    counts: {
+      open: { ...open, [moved.kind]: open[moved.kind] - by },
+      closed: { ...closed, [moved.kind]: closed[moved.kind] + by },
+    },
+  }
 }
 
 function FeedbackPages({
+  state,
   kind,
   search,
+  onState,
   onKind,
+  onChanged,
 }: {
+  state: AgentFeedbackState
   kind: KindFilter
   search: string
+  onState: (state: AgentFeedbackState) => void
   onKind: (kind: KindFilter) => void
+  onChanged: () => void
 }) {
   const t = useT()
   const [reports, setReports] = useState<AdminAgentFeedback[]>([])
   const [page, setPage] = useState<AdminAgentFeedbackPage | null>(null)
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
+  const [closing, setClosing] = useState<AdminAgentFeedback | null>(null)
+  const [reopening, setReopening] = useState<string | null>(null)
+  const [reopenFailed, setReopenFailed] = useState<string | null>(null)
+  const busy = loading || reopening !== null
 
   function load(before?: AdminAgentFeedback) {
     setLoading(true)
     setFailed(false)
     adminApi
-      .agentFeedback({ kind: kind === 'all' ? undefined : kind, q: search || undefined, before })
+      .agentFeedback({ state, kind: kind === 'all' ? undefined : kind, q: search || undefined, before })
       .then((next) => {
         setPage(next)
         setReports((shown) => (before ? [...shown, ...next.reports] : next.reports))
@@ -571,27 +617,65 @@ function FeedbackPages({
   // oxlint-disable-next-line react/exhaustive-deps, react/set-state-in-effect -- the first page loads once; a new filter remounts this component
   useEffect(() => load(), [])
 
-  const counts = page?.counts
-  const total = counts ? counts.issue + counts.feedback : null
-  if (total === 0 && !search) return <p className="mt-7 text-copy text-ink-soft">{t('admin.feedbackEmpty')}</p>
+  /* closed from the open list, or reopened from the closed one: it leaves this
+     list, and the next page still starts after the last report shown */
+  function moved(report: AdminAgentFeedback) {
+    const left = reports.filter((r) => r.id !== report.id)
+    setReports(left)
+    setPage((shown) => shown && withoutMoved(shown, report))
+    if (left.length === 0 && page?.hasMore) load()
+    onChanged()
+  }
+
+  async function reopen(report: AdminAgentFeedback) {
+    setReopening(report.id)
+    setReopenFailed(null)
+    try {
+      await adminApi.reopenAgentFeedback(report.id)
+      moved(report)
+    } catch {
+      setReopenFailed(report.id)
+    } finally {
+      setReopening(null)
+    }
+  }
+
+  const counts = page?.counts[state]
+  const total = counts ? sumKinds(counts) : null
+  if (page && !search && sumKinds(page.counts.open) + sumKinds(page.counts.closed) === 0)
+    return <p className="mt-7 text-copy text-ink-soft">{t('admin.feedbackEmpty')}</p>
   return (
     <>
-      <ToggleChipGroup
-        className="mt-4 gap-1.5"
-        aria-label={t('admin.feedbackKind')}
-        value={kind}
-        onValueChange={(next) => next && onKind(next as KindFilter)}
-      >
-        <ToggleChipItem value="all" size="sm">
-          {t('admin.feedbackAll', { count: total ?? '…' })}
-        </ToggleChipItem>
-        <ToggleChipItem value="issue" size="sm">
-          {t('admin.feedbackIssues', { count: counts?.issue ?? '…' })}
-        </ToggleChipItem>
-        <ToggleChipItem value="feedback" size="sm">
-          {t('admin.feedbackIdeas', { count: counts?.feedback ?? '…' })}
-        </ToggleChipItem>
-      </ToggleChipGroup>
+      <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2.5">
+        <Segmented
+          aria-label={t('admin.feedbackState')}
+          value={state}
+          onValueChange={(next) => onState(next as AgentFeedbackState)}
+        >
+          <SegmentedItem value="open">
+            {t('admin.feedbackOpen', { count: page ? sumKinds(page.counts.open) : '…' })}
+          </SegmentedItem>
+          <SegmentedItem value="closed">
+            {t('admin.feedbackClosed', { count: page ? sumKinds(page.counts.closed) : '…' })}
+          </SegmentedItem>
+        </Segmented>
+        <ToggleChipGroup
+          className="gap-1.5"
+          aria-label={t('admin.feedbackKind')}
+          value={kind}
+          onValueChange={(next) => next && onKind(next as KindFilter)}
+        >
+          <ToggleChipItem value="all" size="sm">
+            {t('admin.feedbackAll', { count: total ?? '…' })}
+          </ToggleChipItem>
+          <ToggleChipItem value="issue" size="sm">
+            {t('admin.feedbackIssues', { count: counts?.issue ?? '…' })}
+          </ToggleChipItem>
+          <ToggleChipItem value="feedback" size="sm">
+            {t('admin.feedbackIdeas', { count: counts?.feedback ?? '…' })}
+          </ToggleChipItem>
+        </ToggleChipGroup>
+      </div>
       {reports.length > 0 && (
         <div className="mt-3 overflow-hidden rounded-panel border border-line bg-surface shadow-card">
           {reports.map((f) => (
@@ -602,7 +686,19 @@ function FeedbackPages({
                 </Badge>
                 <Badge tone="outline">{f.category.replaceAll('_', ' ')}</Badge>
                 {f.tool && <span className="font-mono text-caption text-ink-soft">{f.tool}</span>}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="ml-auto"
+                  disabled={busy}
+                  onClick={() => (f.closedAt === null ? setClosing(f) : void reopen(f))}
+                >
+                  {f.closedAt === null ? t('admin.feedbackClose') : t('admin.feedbackReopen')}
+                </Button>
               </div>
+              {reopenFailed === f.id && (
+                <p className="mt-1.5 text-body text-accent-ink">{t('admin.feedbackReopenFailed')}</p>
+              )}
               <p className="mt-1.5 text-copy whitespace-pre-wrap text-ink">{f.message}</p>
               <MetaLine className="mt-1.5">
                 <span>{f.agentName ?? t('admin.unnamedAgent')}</span>
@@ -611,12 +707,17 @@ function FeedbackPages({
                 {f.canvasId && <span className="font-mono">{f.canvasId}</span>}
                 <span>{timeAgo(f.at)}</span>
               </MetaLine>
+              {f.closedAt !== null && <FeedbackClosing report={f} closedAt={f.closedAt} />}
             </div>
           ))}
         </div>
       )}
       {page && !loading && !failed && reports.length === 0 && (
-        <p className="mt-4 text-copy text-ink-soft">{t('admin.feedbackNoMatch')}</p>
+        <p className="mt-4 text-copy text-ink-soft">
+          {t(
+            search ? 'admin.feedbackNoMatch' : state === 'open' ? 'admin.feedbackNoneOpen' : 'admin.feedbackNoneClosed',
+          )}
+        </p>
       )}
       <div className="mt-3 flex flex-wrap items-center gap-2.5 text-body text-ink-faint">
         {failed ? (
@@ -637,13 +738,48 @@ function FeedbackPages({
                   total: (kind === 'all' ? total : kind === 'issue' ? counts?.issue : counts?.feedback) ?? '…',
                 })}
               </span>
-              <Button variant="ghost" size="sm" onClick={() => load(reports.at(-1))}>
+              <Button variant="ghost" size="sm" disabled={busy} onClick={() => load(reports.at(-1))}>
                 {t('admin.loadOlder')}
               </Button>
             </>
           )
         )}
       </div>
+      {closing && (
+        <CloseFeedbackModal
+          reportId={closing.id}
+          onClose={() => setClosing(null)}
+          onClosed={() => {
+            setClosing(null)
+            moved(closing)
+          }}
+          onStale={() => {
+            load()
+            onChanged()
+          }}
+        />
+      )}
     </>
+  )
+}
+
+/** How a report was closed: the reason, the note, and who did it when. */
+function FeedbackClosing({ report, closedAt }: { report: AdminAgentFeedback; closedAt: number }) {
+  const t = useT()
+  return (
+    <div className="mt-2.5 border-t border-line-soft pt-2.5">
+      <div className="flex flex-wrap items-center gap-2">
+        {report.closedReason && <Badge>{t(CLOSE_REASON_LABEL[report.closedReason])}</Badge>}
+        <MetaLine>
+          <span>
+            {report.closedByUser
+              ? t('admin.feedbackClosedBy', { name: report.closedByUser.name })
+              : t('admin.feedbackClosedByUnknown')}
+          </span>
+          <span>{timeAgo(closedAt)}</span>
+        </MetaLine>
+      </div>
+      {report.closedNote && <p className="mt-1.5 text-copy whitespace-pre-wrap text-ink-soft">{report.closedNote}</p>}
+    </div>
   )
 }

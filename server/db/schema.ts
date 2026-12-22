@@ -1398,6 +1398,11 @@ export const agentFeedback = pgTable(
     client: text('client'),
     canvasId: text('canvas_id'),
     userId: text('user_id'),
+    /* all null while the report is open; reopening clears them */
+    closedAt: bigint('closed_at', { mode: 'number' }),
+    closedReason: text('closed_reason'),
+    closedNote: text('closed_note'),
+    closedBy: text('closed_by'),
   },
   (t) => [index('agent_feedback_at_idx').on(t.at)],
 )

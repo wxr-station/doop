@@ -28,7 +28,13 @@ import type { AgentRunners, RunnerPick, RunnerProvider } from '../../shared/agen
 import type { CustomProviderConfig, CustomProviderKind } from '../../shared/customProvider'
 import type { NotificationPrefs, NotificationSettings } from '../../shared/notifications'
 import type { WebhookDeliveryResult, WebhookEventType, WebhookInfo } from '../../shared/webhooks'
-import type { AgentFeedbackKind, AgentFeedbackReport } from '../../shared/agentFeedback'
+import type {
+  AgentFeedbackCloseReason,
+  AgentFeedbackCounts,
+  AgentFeedbackKind,
+  AgentFeedbackReport,
+  AgentFeedbackState,
+} from '../../shared/agentFeedback'
 import type { OnboardingAnswers, OnboardingProfile } from '../../shared/onboarding'
 import type { ProductFeedbackInput } from '../../shared/productFeedback'
 import type {
@@ -1394,11 +1400,12 @@ export interface AdminUser {
 
 export interface AdminAgentFeedback extends AgentFeedbackReport {
   user?: { id: string; name: string; email: string }
+  closedByUser?: { id: string; name: string; email: string }
 }
 
 export interface AdminAgentFeedbackPage {
   reports: AdminAgentFeedback[]
-  counts: Record<AgentFeedbackKind, number>
+  counts: AgentFeedbackCounts
   hasMore: boolean
 }
 
@@ -1406,6 +1413,7 @@ export interface AdminStats {
   users: number
   canvases: number
   frames: number
+  /** open reports */
   agentFeedback: number
 }
 
@@ -1448,13 +1456,21 @@ export const adminApi = {
       method: 'POST',
       body: JSON.stringify({ userId, role }),
     }),
-  agentFeedback: (query: { kind?: AgentFeedbackKind; q?: string; before?: AdminAgentFeedback }) => {
-    const params = new URLSearchParams()
+  agentFeedback: (query: {
+    state: AgentFeedbackState
+    kind?: AgentFeedbackKind
+    q?: string
+    before?: AdminAgentFeedback
+  }) => {
+    const params = new URLSearchParams({ state: query.state })
     if (query.kind) params.set('kind', query.kind)
     if (query.q) params.set('q', query.q)
     if (query.before) params.set('before', `${query.before.at}:${query.before.id}`)
     return req<AdminAgentFeedbackPage>(`/api/admin/agent-feedback?${params}`)
   },
+  closeAgentFeedback: (id: string, closing: { reason: AgentFeedbackCloseReason; note?: string }) =>
+    req(`/api/admin/agent-feedback/${id}/close`, { method: 'POST', body: JSON.stringify(closing) }),
+  reopenAgentFeedback: (id: string) => req(`/api/admin/agent-feedback/${id}/reopen`, { method: 'POST' }),
 
   /* better-auth's own endpoints, not ours: they swap the session cookie, so
      every caller reloads afterwards rather than trying to reconcile state. */

@@ -1,11 +1,12 @@
 import express from 'express'
 import { eq, inArray, count } from 'drizzle-orm'
+import { z } from 'zod'
 import { store } from './store.ts'
 import { isAdmin } from './access.ts'
 import { db } from './db/index.ts'
 import * as authSchema from './db/auth-schema.ts'
-import { listAgentFeedback } from './agentFeedback.ts'
-import { agentFeedback } from './db/schema.ts'
+import { closeAgentFeedback, countOpenAgentFeedback, listAgentFeedback, reopenAgentFeedback } from './agentFeedback.ts'
+import { AGENT_FEEDBACK_CLOSE_REASONS, MAX_AGENT_FEEDBACK_NOTE_CHARS } from '../shared/agentFeedback.ts'
 import * as workspaces from './workspaces.ts'
 import { loadOidcConfig, loginProvidersConfig } from './auth.ts'
 import { getInstanceSettings, ssoAdminSignedIn, updateInstanceSettings } from './instanceSettings.ts'
@@ -15,8 +16,8 @@ import { countCanvasesAndFrames, countCanvasesByOwner, readAllCanvases } from '.
 /**
  * Instance-admin surface, mounted at /api/admin (so already behind the
  * session gate in index.ts). It lists what exists; its few writes are the
- * instance's own settings and support fixes that run the app's own write
- * paths (adding an account to a workspace). The way in to a specific canvas
+ * instance's own settings, closing and reopening agent reports, and support
+ * fixes that run the app's own write paths (adding an account to a workspace). The way in to a specific canvas
  * is impersonation — better-auth's own
  * /api/auth/admin/impersonate-user — not a privileged read here. That keeps
  * canAccessCanvas the single answer to "may this user see this canvas",
@@ -63,14 +64,14 @@ adminRouter.get('/canvases', async (req, res) => {
   })
 })
 
-/** The three numbers worth knowing at a glance. */
+/** The numbers worth knowing at a glance. agentFeedback is the open reports. */
 adminRouter.get('/stats', async (req, res) => {
-  const [[users], [reports], { canvases, frames }] = await Promise.all([
+  const [[users], openReports, { canvases, frames }] = await Promise.all([
     db.select({ n: count() }).from(authSchema.user),
-    db.select({ n: count() }).from(agentFeedback),
+    countOpenAgentFeedback(),
     countCanvasesAndFrames(),
   ])
-  res.json({ users: users?.n ?? 0, canvases, frames, agentFeedback: reports?.n ?? 0 })
+  res.json({ users: users?.n ?? 0, canvases, frames, agentFeedback: openReports })
 })
 
 /** Accounts, for the "view as" picker and (later) ban/role management. */
@@ -94,15 +95,16 @@ adminRouter.get('/users', async (req, res) => {
 })
 
 /** What agents sent through report_issue and share_feedback, a page at a time,
- *  newest first, with the account they ran for. Filters: kind, q (search),
- *  and before=<at>:<id> (the last report already shown) for older pages. */
+ *  newest first, with the account they ran for and, once closed, the admin
+ *  who closed them. Filters: state (open or closed), kind, q (search), and before=<at>:<id> (the last report already shown) for older pages. */
 adminRouter.get('/agent-feedback', async (req, res) => {
+  const state = req.query.state === 'open' || req.query.state === 'closed' ? req.query.state : undefined
   const kind = req.query.kind === 'issue' || req.query.kind === 'feedback' ? req.query.kind : undefined
   const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 200) : undefined
   const cursor = typeof req.query.before === 'string' ? /^(\d+):(.+)$/.exec(req.query.before) : null
   const before = cursor ? { at: Number(cursor[1]), id: cursor[2] ?? '' } : undefined
-  const page = await listAgentFeedback({ kind, q, before })
-  const userIds = [...new Set(page.reports.map((r) => r.userId).filter((id): id is string => !!id))]
+  const page = await listAgentFeedback({ state, kind, q, before })
+  const userIds = [...new Set(page.reports.flatMap((r) => [r.userId, r.closedBy]).filter((id): id is string => !!id))]
   const users = userIds.length
     ? await db
         .select({ id: authSchema.user.id, name: authSchema.user.name, email: authSchema.user.email })
@@ -110,7 +112,35 @@ adminRouter.get('/agent-feedback', async (req, res) => {
         .where(inArray(authSchema.user.id, userIds))
     : []
   const byId = new Map(users.map((u) => [u.id, u]))
-  res.json({ ...page, reports: page.reports.map((r) => ({ ...r, user: r.userId ? byId.get(r.userId) : undefined })) })
+  res.json({
+    ...page,
+    reports: page.reports.map((r) => ({
+      ...r,
+      user: r.userId ? byId.get(r.userId) : undefined,
+      closedByUser: r.closedBy ? byId.get(r.closedBy) : undefined,
+    })),
+  })
+})
+
+const feedbackClosing = z.object({
+  reason: z.enum(AGENT_FEEDBACK_CLOSE_REASONS),
+  note: z.string().max(MAX_AGENT_FEEDBACK_NOTE_CHARS).optional(),
+})
+
+/** Close a report. Body: { reason, note? }. 409 when it is closed already. */
+adminRouter.post('/agent-feedback/:id/close', async (req, res) => {
+  const body = feedbackClosing.safeParse(req.body)
+  if (!body.success) return res.status(400).json({ error: 'reason or note is not valid' })
+  const result = await closeAgentFeedback(req.params.id, { ...body.data, closedBy: req.user!.id })
+  if (result === 'not_found') return res.status(404).json({ error: 'report not found' })
+  if (result === 'already_closed') return res.status(409).json({ error: 'already closed' })
+  res.json({ ok: true })
+})
+
+/** Open a report again. One that is open already stays as it is. */
+adminRouter.post('/agent-feedback/:id/reopen', async (req, res) => {
+  if (!(await reopenAgentFeedback(req.params.id))) return res.status(404).json({ error: 'report not found' })
+  res.json({ ok: true })
 })
 
 /** The sign-in policy with what it depends on: the providers env has wired
