@@ -175,9 +175,14 @@ function stripTokenBlocks(html: string): string {
   return html.includes(DOOP_ATTR.tokens) ? html.replace(TOKEN_BLOCKS, '') : html
 }
 
-/** The source of a document on a canvas with these components. */
-export function sourceOf(html: string, components: readonly SharedComponent[]): string {
-  return stripSharedBlocks(html, hollowIdsIn(html, components))
+/** The source of a document on a canvas with these components. The stylesheets of the
+ *  components in `keep` stay too. */
+export function sourceOf(
+  html: string,
+  components: readonly SharedComponent[],
+  keep: ReadonlySet<string> = new Set(),
+): string {
+  return stripSharedBlocks(html, new Set([...hollowIdsIn(html, components), ...keep]))
 }
 
 /** A composed document as a frame is stored: its source where frames are stored lean (the

@@ -4,6 +4,7 @@ import { warmHostedIcons } from '../iconProxy.ts'
 import { afterCommit, atomic } from '../journal.ts'
 import type { ComponentDef } from '../../shared/components.ts'
 import { store } from '../store.ts'
+import { designSources } from '../canvasFaces.ts'
 import * as thumbs from '../thumbs.ts'
 import type { StackWrite } from '../../shared/frameStack.ts'
 import {
@@ -167,7 +168,10 @@ export const updateFrame = atomic(function updateFrame(
   const prevHidden = !!before.hidden
   const prevLocked = !!before.locked
   const prior = { ...priorState(before), html: prevHtml }
-  const frame = store.updateFrame(frameId, patch, actor.name, opts.adopted ? { adopted: opts.adopted } : {})
+  const frame = store.updateFrame(frameId, patch, actor.name, {
+    /* a stored property edit has reopened the sign-off in its row already: memory follows it */
+    ...(opts.adopted ? { adopted: opts.adopted } : { sources: () => designSources(before.canvasId) }),
+  })
   if (!frame) return undefined
 
   const htmlChanged = patch.html !== undefined && patch.html !== prevHtml
