@@ -24,6 +24,16 @@ interface MenuOptions {
   isDocumentCurrent: (html: string) => boolean
 }
 
+/** Is the frame one of several selected, so that a right-click on its contents is about the frames? Not while
+ *  several of its layers are picked, which the element menu acts on, nor for a shape on the canvas, whose own menu
+ *  keeps the group. */
+function inFrameGroup(frame: Frame): boolean {
+  const s = useStore.getState()
+  if (s.selectedIds.length < 2 || !s.selectedIds.includes(frame.id)) return false
+  const layersPicked = s.selectedElement?.frameId === frame.id && pickedSelectors(s).length > 1
+  return !layersPicked && !standaloneSelector(frame)
+}
+
 export function useFrameMenu({
   frame,
   iframeRef,
@@ -144,6 +154,14 @@ export function useFrameMenu({
     },
   )
 
+  function openFrameMenu(e: React.MouseEvent<HTMLDivElement>) {
+    menuKind.current = 'frame'
+    setMenuTarget('frame')
+    setMenuElement(readOnly && probe && probe.selector !== FRAME_COMMENT_SELECTOR ? probe : null)
+    setMenuProbe(null)
+    openMenu(e)
+  }
+
   return function onContextMenu(e: React.MouseEvent<HTMLDivElement>) {
     menuAt.current = { x: e.clientX, y: e.clientY }
     const target = e.target as HTMLElement
@@ -152,15 +170,12 @@ export function useFrameMenu({
                menu's read-only half (copy, links, export, history) anywhere */
     if (target.closest('[data-frame-title]') || readOnly) {
       if (editing) exitEdit()
-      menuKind.current = 'frame'
-      setMenuTarget('frame')
-      setMenuElement(readOnly && probe && probe.selector !== FRAME_COMMENT_SELECTOR ? probe : null)
-      setMenuProbe(null)
-      return openMenu(e)
+      return openFrameMenu(e)
     }
     const surface = target.closest('[data-frame-surface]')
     /* no claim, no menu: not the background's either */
     if (!surface || editing || editingShape) return
+    if (inFrameGroup(frame)) return openFrameMenu(e)
     menuKind.current = 'element'
     setMenuTarget('loading')
     const rect = documentRect(iframeRef.current) ?? surface.getBoundingClientRect()

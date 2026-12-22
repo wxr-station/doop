@@ -515,7 +515,7 @@ describe.skipIf(!findBrowserPath())('frame and element context menus', () => {
     await expect.poll(() => [...deletedIds].sort()).toEqual(['f', 'g'])
   })
 
-  it('keeps group actions on titles but restricts a surface action to its element', async () => {
+  it('acts on the selected frames from a surface inside one, and on its element once one is selected', async () => {
     await page.evaluate((frame) => {
       window.contextMenuHarness.seed([frame, { ...frame, id: 'other', x: 600 }])
       window.contextMenuHarness.selectMany(['f', 'other'])
@@ -523,6 +523,14 @@ describe.skipIf(!findBrowserPath())('frame and element context menus', () => {
     await page.click('[data-frame-title]', { button: 'right' })
     expect(await items()).toContain('Delete 2 frames')
     await page.keyboard.press('Escape')
+    await page.waitForSelector('[role="menu"]', { hidden: true })
+    await rightClick('#box')
+    expect(await items()).toContain('Delete 2 frames')
+    expect(await items()).not.toContain('Delete element')
+    expect(await page.evaluate(() => window.contextMenuHarness.selectedIds())).toEqual(['f', 'other'])
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('[role="menu"]', { hidden: true })
+    await page.evaluate(() => window.contextMenuHarness.selectMany(['f']))
     await rightClick('#box')
     expect(await items()).toContain('Delete element')
     expect(await items()).not.toContain('Delete 2 frames')

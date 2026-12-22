@@ -9,11 +9,9 @@ import { getExportSettings } from '../lib/exportSettings'
 import { deleteFramesTracked } from '../lib/history'
 import { cutFrames, setFramesHidden, setFramesLocked } from '../lib/layerEdits'
 import { canApproveOpenCanvas, canEditOpenCanvas, useStore } from '../lib/store'
-import { setFramesStatus, useFrameStatuses } from '../lib/frameApproval'
-import { frameStatusOf, isSignOff, type FrameStatus } from '../../shared/frameStatuses'
+import { setFramesStatus, useFrameStatuses, useStatusOfFrames } from '../lib/frameApproval'
+import { isSignOff, type FrameStatus } from '../../shared/frameStatuses'
 import { StatusDot } from './FrameApproval'
-
-import { useFrameSaves } from '../lib/frameSaves'
 import { MOD_KEY } from '../lib/keys'
 import { t as translate, useT } from '../lib/i18n'
 import {
@@ -136,8 +134,7 @@ function FrameMenuItems({
   const isThumbnail = useStore((s) => s.canvas?.thumbnailFrameId === frame.id)
   const groupIds = selectedIds.includes(frame.id) ? selectedIds : [frame.id]
   const groupSize = groupIds.length
-  const pendingSave = useFrameSaves((s) => groupIds.some((id) => !!s.pending[id]))
-  const streaming = useStore((s) => groupIds.some((id) => !!s.streams[id]))
+  const { sharedId: sharedStatus, awaitingChanges } = useStatusOfFrames(groupIds)
   /* Hide/Show reads as one item: the group shows when every frame in it is hidden */
   const allHidden = useStore((s) => {
     const ids = s.selectedIds.includes(frame.id) ? s.selectedIds : [frame.id]
@@ -160,12 +157,6 @@ function FrameMenuItems({
     deleteFramesTracked(groupFrames().filter((f) => !f.locked))
   }
   const statuses = useFrameStatuses()
-  /* the status every frame in the group shares, if they share one */
-  const sharedStatus = useStore((s) => {
-    const group = s.canvas?.frames.filter((f) => groupIds.includes(f.id)) ?? [frame]
-    const ids = new Set(group.map((f) => frameStatusOf(f.approval, statuses).id))
-    return ids.size === 1 ? [...ids][0] : undefined
-  })
   async function changeStatus(status: FrameStatus) {
     setSavingApproval(true)
     try {
@@ -259,7 +250,7 @@ function FrameMenuItems({
                 <ContextMenuItem
                   key={status.id}
                   data-status={status.id}
-                  disabled={status.id === sharedStatus || (isSignOff(status.category) && (pendingSave || streaming))}
+                  disabled={status.id === sharedStatus || (isSignOff(status.category) && awaitingChanges)}
                   onSelect={() => void changeStatus(status)}
                 >
                   <StatusDot status={status} />

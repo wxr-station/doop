@@ -324,7 +324,10 @@ page: [INDEX.md](INDEX.md).
   ordered as Figma's and Paper's (select, clipboard with a Copy/Paste as submenu, structure, stacking,
   flip, visibility); a right-click inside a multi-pick keeps it. A Layers row opens the same menu the canvas
   does (a shape's row too). No menu renames: a Layers row is renamed by a double-click. With several canvas shapes
-  selected, a shape's Copy and Cut take them all, as ⌘C and ⌘X do (`cutFrames`). A selection of several frames
+  selected, a shape's Copy and Cut take them all, as ⌘C and ⌘X do (`cutFrames`). A right-click anywhere on one of several selected frames opens the frame
+  menu for them all, Set status included (`inFrameGroup` in `useFrameMenu.tsx`); one frame, a shape, or several
+  picked layers get the layer menu. The Inspector's status picker acts on every selected frame too and says how many
+  (`FrameApprovalControl`, `groupStatus.browser.test.ts`). A selection of several frames
   or standalone shapes has no active layer inside one of them. Dragging moves them together. A plain click
   on a surface narrows the selection to that frame and picks the layer there. A late click reply cannot take the selection
   back (`drawingMove.browser.test.ts`, `canvasClipboard.browser.test.ts`, `elementContextMenu.browser.test.ts`).

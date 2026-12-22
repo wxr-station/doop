@@ -117,6 +117,7 @@ export const stage = {
   saving: 'Saving…',
   approvalWait: 'Wait for changes to finish saving before approving.',
   approvalApproversOnly: 'Only approvers can approve frames here.',
+  statusOfSelection: 'Applies to all {count} selected frames.',
 
   /* comments */
   commentOnElement: 'Leave a comment on this element…',

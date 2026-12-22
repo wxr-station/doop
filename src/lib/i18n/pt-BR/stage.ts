@@ -116,6 +116,7 @@ export const stage: Catalog['stage'] = {
   saving: 'Salvando…',
   approvalWait: 'Aguarde as alterações terminarem de salvar antes de aprovar.',
   approvalApproversOnly: 'Só aprovadores podem aprovar frames aqui.',
+  statusOfSelection: 'Vale para todos os {count} frames selecionados.',
 
   /* comments */
   commentOnElement: 'Deixe um comentário neste elemento…',

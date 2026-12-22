@@ -87,7 +87,7 @@ async function choose(name: string) {
 
 beforeEach(() => {
   useStore.getState().setCanvas({ id: 'c', name: 'Canvas', frames: [frame], createdAt: 1, updatedAt: 10 })
-  useStore.setState({ streams: {}, notice: null })
+  useStore.setState({ streams: {}, notice: null, selectedIds: [] })
   useFrameSaves.setState({ pending: {} })
   Element.prototype.scrollIntoView ??= () => {}
   container = document.createElement('div')
@@ -209,6 +209,40 @@ it('reports partial batch failures without claiming every selected screen was ap
   expect(useStore.getState().canvas!.frames[0]!.approval?.status).toBe('ready_for_dev')
   expect(useStore.getState().canvas!.frames[1]!.approval).toBeUndefined()
   expect(useStore.getState().notice?.text).toContain('1 of 2 screens updated.')
+})
+
+it('sets the status of every selected frame, and says how many', async () => {
+  const second = { ...approved, id: 'second' }
+  act(() => {
+    useStore.getState().upsertFrame(second)
+    useStore.setState({ selectedIds: ['second', 'f'] })
+  })
+  const group = () => container.querySelector<HTMLButtonElement>('[role="combobox"]')!
+  expect(group().getAttribute('aria-label')).toBe('Set status of 2 frames')
+  expect(group().textContent).toBe('Mixed')
+  expect(container.textContent).toContain('Applies to all 2 selected frames.')
+
+  /* a change still saving in either frame holds back the sign-off for both */
+  act(() => useFrameSaves.setState({ pending: { second: 1 } }))
+  act(() => group().focus())
+  key(group(), 'ArrowDown')
+  expect(option('Implemented').hasAttribute('data-disabled')).toBe(true)
+  key(option('Draft'), 'Escape')
+  act(() => useFrameSaves.setState({ pending: {} }))
+
+  const save = vi.spyOn(api, 'setFrameStatus').mockImplementation(async (id) => ({ ...approved, id, updatedAt: 12 }))
+  act(() => group().focus())
+  key(group(), 'ArrowDown')
+  await act(async () => key(option('Approved'), 'Enter'))
+  expect(save.mock.calls).toEqual([
+    ['f', 'approved', 10],
+    ['second', 'approved', 11],
+  ])
+  expect(group().textContent).toBe('Approved')
+
+  /* a frame outside the selection is changed alone */
+  act(() => useStore.setState({ selectedIds: ['second'] }))
+  expect(group().getAttribute('aria-label')).toBe('Status')
 })
 
 it('blocks context-menu approval from the first HTML keystroke until the debounced save completes', async () => {

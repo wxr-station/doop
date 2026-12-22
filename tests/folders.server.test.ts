@@ -396,6 +396,17 @@ describe('folders and groups', () => {
     })
     expect(agentTry.isError).toBe(true)
     expect(agentTry.text).toContain('approver')
+    const other = await (
+      await marketer.post(`/api/canvases/${marketingCanvas}/frames`, { name: 'Back', html: '<h1>Back</h1>' })
+    ).json()
+    const both = { frame_ids: [frame.id, other.id], status: 'ready_for_dev', agent_name: 'Marketer agent' }
+    const groupTry = await mcpCall(marketerKey, 'set_frame_approval', both)
+    expect(groupTry.isError).toBe(true)
+    expect(groupTry.text).toContain('approver')
+    const untouched = (await (await admin.get(`/api/canvases/${marketingCanvas}`)).json()) as {
+      frames: { id: string; approval?: unknown }[]
+    }
+    expect(untouched.frames.filter((f) => both.frame_ids.includes(f.id) && f.approval)).toEqual([])
     const approved = await mcpCall(approverKey, 'set_frame_approval', {
       frame_id: frame.id,
       status: 'ready_for_dev',

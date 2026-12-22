@@ -71,6 +71,53 @@ describe('the resident agent sets approval', () => {
     expect(store.getFrame(frameId)!.approval).toBeNull()
   })
 
+  it('moves several frames in one call and answers for each', async () => {
+    const person = actions.resolveActor({ name: 'Kevin', kind: 'user' })
+    const second = actions.createFrame(
+      canvasId,
+      { name: 'Next', width: 390, height: 844, html, x: 0, y: 0 },
+      person,
+    )!.id
+    const state = newRunState({ requesterId: 'kevin' })
+    const moved = await execTool(
+      call({ frame_ids: [frameId, 'missing', second], status: 'approved' }),
+      canvasId,
+      actor(),
+      state,
+    )
+    expect(moved.is_error).toBeUndefined()
+    expect(JSON.parse(String(moved.content))).toEqual({
+      ok: false,
+      moved: 2,
+      failed: 1,
+      frames: [
+        { frame_id: frameId, ok: true, name: 'Home', status: 'Approved' },
+        { frame_id: 'missing', ok: false, error: 'no such frame on this canvas' },
+        { frame_id: second, ok: true, name: 'Next', status: 'Approved' },
+      ],
+    })
+    expect(store.getFrame(second)!.approval).toMatchObject({ approvedBy: 'Kevin', approvedVia: actor().name })
+    expect(deliveredWork(state)).toBe(true)
+  })
+
+  it('refuses several frames when none can move, and without a person who may approve', async () => {
+    const attempts = [
+      { input: { frame_ids: ['missing', 'gone'], status: 'approved' }, state: newRunState({ requesterId: 'kevin' }) },
+      { input: { status: 'approved' }, state: newRunState({ requesterId: 'kevin' }) },
+      { input: { frame_ids: [frameId], status: 'approved' }, state: newRunState({ requesterId: 'stranger' }) },
+      {
+        input: { frame_ids: [frameId], status: 'approved' },
+        state: newRunState({ requesterId: 'kevin', automated: true }),
+      },
+    ]
+    for (const { input, state } of attempts) {
+      const result = await execTool(call(input), canvasId, actor(), state)
+      expect(result.is_error).toBe(true)
+      expect(deliveredWork(state)).toBe(false)
+    }
+    expect(store.getFrame(frameId)!.approval).toBeFalsy()
+  })
+
   it('counts an approval as the delivered work of a card that asked only for it', async () => {
     const state = newRunState({ requesterId: 'kevin' })
     expect(deliveredWork(state)).toBe(false)

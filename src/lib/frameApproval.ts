@@ -1,5 +1,5 @@
 import type { Frame } from '../../shared/types'
-import { DEFAULT_FRAME_STATUSES, isSignOff, type FrameStatus } from '../../shared/frameStatuses'
+import { DEFAULT_FRAME_STATUSES, frameStatusOf, isSignOff, type FrameStatus } from '../../shared/frameStatuses'
 import { api, errorMessage } from './api'
 import { beginMutation } from './editorMutation'
 import { useStore } from './store'
@@ -8,6 +8,20 @@ import { useFrameSaves } from './frameSaves'
 /** The open canvas's frame statuses: its workspace's, or the defaults. */
 export function useFrameStatuses(): readonly FrameStatus[] {
   return useStore((s) => s.canvas?.frameStatuses) ?? DEFAULT_FRAME_STATUSES
+}
+
+/** What a status picker shows for the frames it acts on: the id of the status they all share, if they share one,
+ *  and whether any still has changes saving or streaming, which holds back a sign-off. */
+export function useStatusOfFrames(ids: readonly string[]): { sharedId: string | undefined; awaitingChanges: boolean } {
+  const statuses = useFrameStatuses()
+  const pendingSave = useFrameSaves((s) => ids.some((id) => !!s.pending[id]))
+  const streaming = useStore((s) => ids.some((id) => !!s.streams[id]))
+  const sharedId = useStore((s) => {
+    const group = s.canvas?.frames.filter((f) => ids.includes(f.id)) ?? []
+    const [first, ...others] = new Set(group.map((f) => frameStatusOf(f.approval, statuses).id))
+    return others.length ? undefined : first
+  })
+  return { sharedId, awaitingChanges: pendingSave || streaming }
 }
 
 /** Move frames to a status. Waits for server confirmation: a sign-off must
