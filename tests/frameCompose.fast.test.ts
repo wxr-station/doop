@@ -310,6 +310,24 @@ describe('the stylesheet of a component drawn as captured', () => {
     }
   })
 
+  it('takes the component’s links along, before it', () => {
+    const { html } = compose(DOCUMENTS.full.replace(instance('ccard'), instance('cbutton') + captured('ccard')))
+    const at = ['inter.css', 'component-css="ccard"', 'component-css="cbutton"'].map((text) => html.indexOf(text))
+    expect(at).toEqual([...at].sort((a, b) => a - b))
+    expect(html.split('inter.css')).toHaveLength(2)
+  })
+
+  it('comes before the rules of a main in the frame, however often it is composed', () => {
+    const source = DOCUMENTS.full
+      .replace('</head>', '<style data-doop-component-source="cscreen">.x{}</style></head>')
+      .replace(instance('ccard'), captured('cbutton'))
+    const { html } = compose(source)
+    expect(html.indexOf('component-css="cbutton"')).toBeLessThan(html.indexOf('component-source'))
+    expect(html.indexOf('body{color')).toBeLessThan(html.indexOf('component-css="cbutton"'))
+    expect(compose(html).html).toBe(html)
+    expect(stripSharedBlocks(html)).toBe(source)
+  })
+
   it('leaves a component’s links before its own sheet, after the sheets before it', () => {
     const linked = component('clinked', { head: ['<link rel="stylesheet" href="https://a.example/b.css">'] })
     const html = syncComponentHead(DOCUMENTS.full, [BUTTON, linked])

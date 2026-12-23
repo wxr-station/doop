@@ -154,8 +154,9 @@ function marksCaptured(overrides: string): boolean {
 /**
  * Each component's stylesheet by where this document loads it. An instance drawn as captured is a
  * screen's own markup, which the screen's rules style: its component's rules weigh the same
- * (`:where()` scoping), so they come `first` in the head, before the frame's own styles and every
- * other sheet, and only fill in what the screen leaves out. A component that also has other
+ * (`:where()` scoping), so they come `first`, before the other components' sheets, and only fill in
+ * what the screen leaves out. In the frame holding the screen's main its rules are the frame's
+ * (`COMPONENT_SOURCE`), and they come before those. A component that also has other
  * instances here keeps a sheet `inPlace` for those. Taking an instance for a captured one by
  * mistake costs it its place in the order, never its rules.
  */
@@ -185,28 +186,32 @@ export function syncComponentHead(html: string, defs: readonly SharedComponent[]
   /* a hollow component has no stylesheet to put back: its instances keep the one they have */
   const stripped = stripComponentHead(html, new Set(defs.filter(isHollow).map((def) => def.id)))
   const { first, inPlace } = sheetsFor(html, defs)
-  const blocks: string[] = []
-  for (const def of defs) {
-    /* a tag the frame has of its own, or one another component already brought, is not repeated */
-    for (const tag of def.head) {
-      const marked = markedHeadTag(tag)
-      if (!stripped.includes(tag) && !blocks.includes(marked)) blocks.push(marked)
-    }
-    const css = inPlace.get(def.id)
-    if (css) blocks.push(sheetBlock(def.id, css))
+  const brought = new Set<string>()
+  const blocksOf = (sheets: ReadonlyMap<string, string>, used: readonly SharedComponent[]) =>
+    used.flatMap((def) => {
+      /* a tag the frame has of its own, or one another component already brought, is not repeated */
+      const tags = def.head.filter((tag) => !stripped.includes(tag) && !brought.has(tag))
+      for (const tag of tags) brought.add(tag)
+      const css = sheets.get(def.id)
+      return [...tags.map(markedHeadTag), ...(css ? [sheetBlock(def.id, css)] : [])]
+    })
+  const early = blocksOf(
+    first,
+    defs.filter((def) => first.has(def.id)),
+  )
+  const blocks = blocksOf(inPlace, defs)
+  const source = early.length ? stripped.search(COMPONENT_SOURCE) : -1
+  if (source < 0) {
+    const all = [...early, ...blocks]
+    if (!all.length) return stripped === html ? html : stripped
+    return insertIntoHead(stripped, all.join('\n'))
   }
-  if (!blocks.length && !first.size) return stripped === html ? html : stripped
-  const placed = blocks.length ? insertIntoHead(stripped, blocks.join('\n')) : stripped
-  return first.size ? insertFirstInHead(placed, [...first].map(([id, css]) => sheetBlock(id, css)).join('\n')) : placed
+  const placed = `${stripped.slice(0, source)}${early.join('\n')}\n${stripped.slice(source)}`
+  return blocks.length ? insertIntoHead(placed, blocks.join('\n')) : placed
 }
 
-/** Before anything the head holds; what `stripComponentHead` leaves takes it at the same place again. */
-function insertFirstInHead(html: string, block: string): string {
-  const { start, headOpenEnd, bodyStart } = headSlots(html)
-  const at = headOpenEnd ?? bodyStart ?? start
-  const text = headOpenEnd === undefined && bodyStart !== undefined ? `<head>${block}\n</head>` : `${block}\n`
-  return `${html.slice(0, at)}${text}${html.slice(at)}`
-}
+/** The rules of a main written in this frame (`mainFrameDoc` in shared/componentCommands.ts). */
+const COMPONENT_SOURCE = new RegExp(`<style\\b[^>]*\\s${DOOP_ATTR.componentSource}=`, 'i')
 
 export function insertIntoHead(html: string, block: string): string {
   const { start, headOpenEnd, headClose, bodyStart } = headSlots(html)
@@ -280,7 +285,8 @@ export interface ComposedFrame {
 
 /**
  * The self-contained document, with what was put into it as a value to compare: the source
- * with the stylesheets and head tags of the components it uses at the end of its head, and
+ * with the stylesheets and head tags of the components it uses at the end of its head (for a
+ * captured part's, see `sheetsFor`), and
  * the values of the tokens it names (its components' rules included) first in it.
  * Idempotent, and the same for a source and for a document that already carries blocks,
  * whatever they held. `html` is the input itself when nothing changed.

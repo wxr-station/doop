@@ -55,7 +55,7 @@ page: [INDEX.md](INDEX.md).
   stylesheet of each component it uses (`<style data-doop-component-css>`), the head tags those
   brought (`data-doop-component-head`) and the token block. `composeFrameHtml(source, { tokens,
   themes, components })` puts them in (component blocks at the end of the head, token block first,
-  as writes always placed them) and `stripSharedBlocks` / `sourceOf` take them out, both string
+  as writes always placed them; a captured part's component before its screen's rules, `sheetsFor`) and `stripSharedBlocks` / `sourceOf` take them out, both string
   level, idempotent, and the same for a frame stored before this with stale blocks in it, so
   nothing is backfilled: such a frame goes lean on its own next write. Font faces, the hosted-font
   link, `data-doop-detached-css` and a hollow component's stylesheet stay in the frame. Writes

@@ -142,6 +142,17 @@ describe.skipIf(!findBrowserPath())('library parts drawn as captured', () => {
     expect((await styles(html, '.ui-card'))[0]).toMatchObject({ paddingTop: '0px' })
   })
 
+  it('keep what the library gives them under a frame’s own reset', async () => {
+    const spaced = { ...columns, css: `${columns.css}\n:where([data-doop-instance="columns"]) { padding-top: 16px }` }
+    const defs = [spaced, card, screen]
+    const source = page(expand('<doop-use component="screen"></doop-use>', defs)).replace(
+      '<head>',
+      '<head><style>* { padding: 0 }</style>',
+    )
+    const shown = composeFrameHtml(source, { tokens: [], themes: [], components: defs })
+    expect((await styles(shown, '.ui-columns'))[0]).toMatchObject({ height: '180px', paddingTop: '16px' })
+  })
+
   it('are told from a screen that only keeps a hidden one', async () => {
     const hidden =
       '{&quot;k&quot;:{&quot;hidden&quot;:true,&quot;use&quot;:{&quot;parts&quot;:{&quot;r&quot;:{&quot;captured&quot;:true}}}}}'
