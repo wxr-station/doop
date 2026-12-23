@@ -202,33 +202,6 @@ export function findComponent<
   }, undefined)
 }
 
-/* `component="…"` on a nested instance, or a part swapped to another component (`"swap":"…"`). A
-   quote is bare in the template's own markup and escaped once more (`\&quot;`, then `\\&amp;quot;`)
-   for each overrides attribute the markup sits inside; the closing one is escaped as the opening one. */
-const QUOTE = '"|&(?:amp;)*quot;'
-const TEMPLATE_REFERENCE = new RegExp(
-  String.raw`(?:component=|swap\\*(?:${QUOTE}):)(?<slashes>\\*)(?<quote>${QUOTE})(?<name>[^"]+?)\k<slashes>\k<quote>`,
-  'g',
-)
-
-const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>' }
-
-/** Every component a template names, by name or id, in the order it names them: the instances in
- *  its markup, and those inside the overrides of another instance (slot content, rewritten
- *  children, swaps), however deep. Read from the text, without parsing it. */
-export function templateReferences(template: string): Set<string> {
-  const references = new Set<string>()
-  for (const { groups } of template.matchAll(TEMPLATE_REFERENCE)) {
-    const { quote = '', name = '' } = groups ?? {}
-    /* each overrides attribute around it escaped the `&` of the quote once and, as JSON, doubled
-       the backslashes of the name */
-    const depth = quote === '"' ? 0 : quote.split('amp;').length
-    const written = name.replaceAll('\\'.repeat(2 ** depth), '\\')
-    references.add(written.replace(/&(?:amp;)*(amp|lt|gt);/g, (_entity, of: string) => ENTITIES[of]!))
-  }
-  return references
-}
-
 /** Do two states of a component render the same instance markup? */
 export function rendersSame(
   a: Pick<ComponentDef, 'template' | 'props'>,

@@ -185,12 +185,14 @@ page: [INDEX.md](INDEX.md).
   renders the captured markup exactly and stays pixel-identical; its props come from the mapped attributes. The
   screen keeps its own rules for the classes drawn inside such an instance (the library's classes as the app loaded
   them, an app utility class, a sub-element's class: the kit rewrote the library component's own to prop rules, so
-  nothing else styles them), and a drawn instance's marker holds its captured root, its children read back from the
+  nothing else styles them), and the library component's stylesheet is kept off such an instance when a frame is
+  composed (`instanceCss` in `shared/frameCompose.ts`; a detached one's too), as its rules weigh the same as the
+  screen's and would win by coming later. A drawn instance's marker holds its captured root, its children read back from the
   DOM (`shared/componentCss.ts`, `persistedParts` and `readInstance` in `shared/componentEngine.ts`). A part
   that cannot be (no root key in the published template, two components marked alike, a prop or slot of the screen
   bound inside it, a library component the canvas cannot take up) stays as captured markup, and each component's
   result lists both under `library`. Tests:
-  `storybookKit.fast.test.ts`, `storybookCapture.browser.test.ts` (fixture `tests/fixtures/iframe.html`),
+  `capturedParts.browser.test.ts`, `storybookKit.fast.test.ts`, `storybookCapture.browser.test.ts` (fixture `tests/fixtures/iframe.html`),
   `libraryParts.fast.test.ts`, `storybookLibraryParts.server.test.ts`,
   `storybookImport.test.ts`, `storybookImport.server.test.ts`, `storybookCli.server.test.ts`, and the opt-in
   `storybookLive.server.test.ts` (`STORYBOOK_LIVE_URL`).

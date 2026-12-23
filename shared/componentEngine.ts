@@ -1940,11 +1940,20 @@ export function innermost(found: Located[]): Located[] {
   return found.filter((el) => !found.some((other) => other !== el && other.start >= el.start && other.end <= el.end))
 }
 
+/** Whether an instance is drawn as captured markup (shared/libraryParts.ts): its root override
+ *  says so. What it draws is the page's capture, styled by the page's rules, not its component's. */
+export function drawnAsCaptured(el: Element): boolean {
+  const overrides = attrOf(el, DOOP_ATTR.overrides)
+  if (!overrides?.includes('"captured"')) return false
+  return Object.values(asPartRecord(JSON_OBJECT(overrides)) ?? {}).some((part) => part?.captured === true)
+}
+
 /** An instance as plain markup. It keeps a marker of its own, for the stylesheet below to hold on to. */
 export function detachedMarkup(el: Element, def: Pick<ComponentDef, 'id' | 'rev'> | undefined): string {
+  const captured = drawnAsCaptured(el)
   for (const name of [DOOP_ATTR.instance, DOOP_ATTR.rev, DOOP_ATTR.props, DOOP_ATTR.inherited, DOOP_ATTR.overrides])
     setAttr(el, name, null)
-  if (def) setAttr(el, DOOP_ATTR.detachedFrom, detachedKey(def))
+  if (def) setAttr(el, DOOP_ATTR.detachedFrom, captured ? `${detachedKey(def)}${CAPTURED_SUFFIX}` : detachedKey(def))
   const stack: Element[] = [el]
   for (let node = stack.pop(); node; node = stack.pop()) {
     setAttr(node, DOOP_ATTR.part, null)
@@ -1952,6 +1961,14 @@ export function detachedMarkup(el: Element, def: Pick<ComponentDef, 'id' | 'rev'
   }
   return serializeOuter(el)
 }
+
+/** On a detached instance that was drawn as captured: its component's frozen rules, scoped to the
+ *  plain key, stay off it as its live ones did (`instanceCss`). */
+const CAPTURED_SUFFIX = ':captured'
+
+/** Whether a `data-doop-detached-from` value names this revision of this component. */
+export const detachedFromIs = (value: string | undefined, def: Pick<ComponentDef, 'id' | 'rev'>) =>
+  value === detachedKey(def) || value === `${detachedKey(def)}${CAPTURED_SUFFIX}`
 
 const detachedKey = (def: Pick<ComponentDef, 'id' | 'rev'>) => `${def.id}.${def.rev}`
 

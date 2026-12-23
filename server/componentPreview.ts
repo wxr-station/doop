@@ -7,16 +7,15 @@ import {
   type ComponentDef,
   type InstanceOverrides,
 } from '../shared/components.ts'
-import { componentClosure, composedCss } from '../shared/frameCompose.ts'
 import type { Frame } from '../shared/types.ts'
 import { withCanvasFaces } from './canvasFaces.ts'
 import { wholeDocument } from './frameCompose.ts'
 import { contextFor } from './components.ts'
 import { renderInstance } from './componentEngine.ts'
+import { instanceCss } from '../shared/frameCompose.ts'
 import { DOOP_ATTR } from '../shared/doopAttrs.ts'
 import { renderedHeight } from './renderLimits.ts'
 import { renderGrown, type RenderOptions } from './screenshot.ts'
-import { store } from './store.ts'
 
 const MAX_PREVIEWS = 12
 const SHEET_WIDTH = 720
@@ -49,15 +48,19 @@ export function previewCombinations(def: ComponentDef, props: z.infer<typeof pre
   return combos
 }
 
-/** Its styles and those of the components in it, as a frame composes them. */
-function stylesFor(canvasId: string, def: ComponentDef): string {
-  const defs = componentClosure([def.id], [def, ...store.getComponents(canvasId).filter(({ id }) => id !== def.id)])
-  return defs
-    .map(
-      (used) =>
-        `${used.head.join('\n')}<style ${DOOP_ATTR.componentCss}="${used.id}">\n${composedCss(used, defs)}\n</style>\n`,
-    )
-    .join('')
+function stylesFor(
+  canvasId: string,
+  def: ComponentDef,
+  cssOf: ReturnType<typeof instanceCss>,
+  seen = new Set<string>(),
+): string {
+  if (seen.has(def.id)) return ''
+  seen.add(def.id)
+  const nested = [...def.template.matchAll(/component="([^"]+)"/g)].map((match) => {
+    const dependency = contextFor(canvasId).find(match[1]!)
+    return dependency ? stylesFor(canvasId, dependency, cssOf, seen) : ''
+  })
+  return `${nested.join('')}${def.head.join('\n')}<style ${DOOP_ATTR.componentCss}="${def.id}">\n${cssOf(def)}\n</style>\n`
 }
 
 const label = (combo: Record<string, string>) =>
@@ -98,7 +101,7 @@ export function previewDocument(canvasId: string, def: ComponentDef, combos: Rec
      shows it reads its laid-out size */
   const html = withCanvasFaces(
     canvasId,
-    `<!doctype html><html><head>${stylesFor(canvasId, def)}<style>
+    `<!doctype html><html><head>${stylesFor(canvasId, def, instanceCss(cells.join('')))}<style>
 html,body{margin:0;background:#fff}
 html{overflow:hidden}
 main{display:grid;grid-template-columns:repeat(${columns},1fr);gap:1px;background:#eee}

@@ -1,5 +1,5 @@
 import type { ComposedHtml } from './frameHtml.ts'
-import { findComponent, isHollow, templateReferences, type ComponentDef } from './components.ts'
+import { findComponent, isHollow, type ComponentDef } from './components.ts'
 import {
   referencedTokens,
   tokenDependencyNames,
@@ -10,7 +10,6 @@ import {
 } from './designTokens.ts'
 import { DOOP_ATTR } from './doopAttrs.ts'
 import { headSlots } from './htmlSlots.ts'
-import { cssAround } from './nestedRules.ts'
 
 /**
  * A frame's stored HTML is its source: the design, the font faces it loads and
@@ -78,41 +77,23 @@ export function usedComponentIds(html: string): Set<string> {
   return ids
 }
 
-/* a definition is replaced, never changed in place; the text is compared all the same */
-const references = new WeakMap<SharedComponent, { template: string; names: ReadonlySet<string> }>()
-
-function referencesIn(def: SharedComponent): ReadonlySet<string> {
-  const seen = references.get(def)
-  if (seen?.template === def.template) return seen.names
-  const names = templateReferences(def.template)
-  references.set(def, { template: def.template, names })
-  return names
-}
-
-/** These components and every one their templates are built from, deleted ones included (their
- *  instances still wear their styles), dependencies first whatever order the ids come in: a
- *  component's rules tie with those of one nested in it, and the later stylesheet wins. In a
- *  cycle, the component reached first comes last. */
+/** These components and every one their templates are built from, deleted ones
+ *  included (their instances still wear their styles), dependencies first. */
 export function componentClosure<T extends SharedComponent>(ids: Iterable<string>, defs: readonly T[]): T[] {
-  const seen = new Set<string>()
-  const ordered: T[] = []
-  const visit = (def: T | undefined) => {
-    if (!def || seen.has(def.id)) return
-    seen.add(def.id)
-    for (const reference of referencesIn(def)) visit(findComponent(defs, reference))
-    ordered.push(def)
+  const seen = new Map<string, T>()
+  const stack = [...ids]
+  for (let id = stack.pop(); id; id = stack.pop()) {
+    if (seen.has(id)) continue
+    const def = defs.find((candidate) => candidate.id === id)
+    if (!def) continue
+    seen.set(id, def)
+    for (const match of def.template.matchAll(/component="([^"]+)"/g)) {
+      const nested = findComponent(defs, match[1] ?? '')
+      if (nested) stack.push(nested.id)
+    }
   }
-  for (const id of ids) visit(defs.find((candidate) => candidate.id === id))
-  return ordered
-}
-
-/** A component's stylesheet as a frame holding these components carries it (shared/nestedRules.ts). */
-export function composedCss(def: SharedComponent, defs: readonly SharedComponent[]): string {
-  if (!def.css.trim()) return ''
-  return cssAround(
-    def,
-    componentClosure([def.id], defs).filter((nested) => nested.id !== def.id),
-  )
+  /* dependencies first, so a nested component's rules come before the ones built on them */
+  return [...seen.values()].reverse()
 }
 
 /** The components whose blocks this document carries when composed. */
@@ -143,8 +124,39 @@ function markedHeadTag(tag: string): string {
   return tag.replace(/^<(link|script)\b/i, `<$1 ${DOOP_ATTR.componentHead}`)
 }
 
+/** An instance's opening tag up to an overrides marker saying it is drawn as captured
+ *  (`markRoot` in shared/componentEngine.ts writes the instance's id before it). Nested
+ *  overrides escape their quotes again, so only the root's own marker matches. */
+const CAPTURED_MARK = '&quot;captured&quot;:true'
+const CAPTURED_INSTANCE = new RegExp(
+  `\\s${DOOP_ATTR.instance}="([^"]+)"(?:\\s+[^\\s=>"]+(?:="[^"]*")?)*?\\s+${DOOP_ATTR.overrides}="[^"]*${CAPTURED_MARK}`,
+  'g',
+)
+
+/** The components with an instance in this document drawn as captured (shared/libraryParts.ts). */
+function capturedIn(html: string): Set<string> {
+  if (!html.includes(CAPTURED_MARK)) return new Set()
+  return new Set([...html.matchAll(CAPTURED_INSTANCE)].map((match) => match[1]!))
+}
+
+/**
+ * Each component's stylesheet as this document needs it. An instance drawn as captured is a
+ * screen's own markup, styled by the screen's rules, which hold all the capture was drawn with:
+ * its component's rules stay off it. They weigh the same as the screen's, so whichever sheet
+ * came last would otherwise win. `:where()` adds no weight to the rules' other instances.
+ */
+export function instanceCss(html: string): (def: Pick<SharedComponent, 'id' | 'css'>) => string {
+  const captured = capturedIn(html)
+  return ({ id, css }) => {
+    if (!captured.has(id)) return css
+    const scope = `[${DOOP_ATTR.instance}="${id}"]`
+    return css.replaceAll(scope, `${scope}:not(:where([${DOOP_ATTR.overrides}*='"captured":true']))`)
+  }
+}
+
 /** Put exactly the component stylesheets this document needs into its head. */
 export function syncComponentHead(html: string, defs: readonly SharedComponent[]): string {
+  const cssOf = instanceCss(html)
   /* a hollow component has no stylesheet to put back: its instances keep the one they have */
   const stripped = stripComponentHead(html, new Set(defs.filter(isHollow).map((def) => def.id)))
   const blocks: string[] = []
@@ -154,8 +166,7 @@ export function syncComponentHead(html: string, defs: readonly SharedComponent[]
       const marked = markedHeadTag(tag)
       if (!stripped.includes(tag) && !blocks.includes(marked)) blocks.push(marked)
     }
-    const css = composedCss(def, defs)
-    if (css) blocks.push(`<style ${DOOP_ATTR.componentCss}="${def.id}">\n${css}\n</style>`)
+    if (def.css.trim()) blocks.push(`<style ${DOOP_ATTR.componentCss}="${def.id}">\n${cssOf(def)}\n</style>`)
   }
   if (!blocks.length) return stripped === html ? html : stripped
   return insertIntoHead(stripped, blocks.join('\n'))
@@ -247,9 +258,8 @@ export function composeFrame(source: string, resources: FrameResources, options:
   const withComponents = syncComponentHead(design, defs)
   const tokens = tokensCss(tokensUsedBy(withComponents, resources.tokens), resources.themes)
   const html = placeTokenBlock(withComponents, tokens)
-  const shared = [tokens, ...defs.map((def) => `${def.id}\n${composedCss(def, defs)}\n${def.head.join('\n')}`)].join(
-    '\u0000',
-  )
+  const cssOf = instanceCss(design)
+  const shared = [tokens, ...defs.map((def) => `${def.id}\n${cssOf(def)}\n${def.head.join('\n')}`)].join('\u0000')
   return { html: (html === source ? source : html) as ComposedHtml, shared }
 }
 

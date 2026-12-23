@@ -7,7 +7,7 @@ import { Input, type AtRule, type ChildNode, type Node, type Root, type Rule } f
 import tokenizer from 'postcss/lib/tokenize'
 import safeParse from 'postcss-safe-parser'
 import selectorParser, { type Node as SelectorNode } from 'postcss-selector-parser'
-import { parseHtml as parse } from './componentEngine.ts'
+import { drawnAsCaptured, parseHtml as parse } from './componentEngine.ts'
 import { elementIs } from './parse5Select.ts'
 import { DOOP_ATTR } from './doopAttrs.ts'
 
@@ -513,19 +513,6 @@ function tokensOf(root: Element, isNested: (el: Element) => boolean): Omit<Subtr
     for (const child of next.el.childNodes) if ('tagName' in child) stack.push({ el: child, inside })
   }
   return { own, nested }
-}
-
-/** Whether an instance is drawn as captured markup (shared/libraryParts.ts): its root override
- *  says so. What it draws is the page's capture, styled by the page's rules, not its component's. */
-function drawnAsCaptured(el: Element): boolean {
-  const overrides = el.attrs.find((attr) => attr.name === DOOP_ATTR.overrides)?.value
-  if (!overrides?.includes('"captured"')) return false
-  try {
-    const parts = JSON.parse(overrides) as Record<string, { captured?: unknown } | null>
-    return Object.values(parts).some((part) => part?.captured === true)
-  } catch {
-    return false
-  }
 }
 
 /* a nested instance's elements are its component's to style; one drawn as captured is the
