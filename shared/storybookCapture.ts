@@ -484,6 +484,123 @@ export async function storybookPage({
     const definitions: { name: string; text: string }[] = []
     const wrapped = (text: string, wrap: string[]) => wrap.reduceRight((inner, at) => `${at}{${inner}}`, text)
     const faces: { family: string; text: string }[] = []
+    /* -- declarations the CSSOM blanks --
+       A shorthand holding a var() and then one of its longhands (`border: var(--w) solid; border-left:
+       0`) has no serialization: `cssText` gives `border-top-width: ;`, the value gone. Such a rule is
+       read from its sheet's source instead, one declaration at a time, each of which does serialize.
+       A source block stands for a rule only when the browser serializes it to the same text, blanks
+       included, so a block misread here is never used: its rule stays as it was, and is named. */
+    const BLANK = /[{;]\s*(?!--)[\w-]+:\s*(?:!important\s*)?;/
+    type Block = { prelude: string; items: (string | Block)[]; text: string }
+    const blocksOf = (source: string): Block => {
+      const top: Block = { prelude: '', items: [], text: '' }
+      const open: { block: Block; from: number }[] = [{ block: top, from: 0 }]
+      let start = 0
+      let parens = 0
+      const flush = (end: number) => {
+        const text = source.slice(start, end).trim()
+        if (text) open.at(-1)!.block.items.push(text)
+      }
+      for (let i = 0; i < source.length; i++) {
+        const char = source[i]!
+        if (char === '\\') i++
+        else if (char === '"' || char === "'") {
+          for (i++; i < source.length && source[i] !== char; i++) if (source[i] === '\\') i++
+        } else if (char === '(') parens++
+        else if (char === ')') parens--
+        else if (parens > 0) continue
+        else if (char === ';') {
+          flush(i)
+          start = i + 1
+        } else if (char === '{') {
+          const block: Block = { prelude: source.slice(start, i).trim(), items: [], text: '' }
+          open.at(-1)!.block.items.push(block)
+          open.push({ block, from: start })
+          start = i + 1
+        } else if (char === '}' && open.length > 1) {
+          flush(i)
+          const { block, from } = open.pop()!
+          block.text = source.slice(from, i + 1)
+          start = i + 1
+        }
+      }
+      return top
+    }
+    const probe = new CSSStyleSheet()
+    const serialized = (text: string) => {
+      probe.replaceSync(text)
+      return probe.cssRules[0]?.cssText ?? ''
+    }
+    /* each declaration alone, as the browser writes it (quoted url()s, invalid ones out) */
+    const inFull = ({ prelude, items }: Block): string =>
+      `${prelude} { ${items
+        .map((item) => {
+          if (typeof item !== 'string') return inFull(item)
+          probe.replaceSync(`x{${item}}`)
+          return (probe.cssRules[0] as CSSStyleRule | undefined)?.style.cssText ?? ''
+        })
+        .join(' ')} }`
+    const sourceOf = async (sheet: CSSStyleSheet): Promise<string> => {
+      if (!sheet.href) return sheet.ownerNode?.textContent ?? ''
+      try {
+        const response = await fetch(sheet.href, { cache: 'force-cache' })
+        return response.ok ? await response.text() : ''
+      } catch {
+        return ''
+      }
+    }
+    const full = new Map<CSSRule, string>()
+    const readInFull = async (sheet: CSSStyleSheet, read = new Set<CSSStyleSheet>()): Promise<void> => {
+      if (read.has(sheet)) return
+      read.add(sheet)
+      const blank = new Map<string, CSSRule[]>()
+      const imported: CSSStyleSheet[] = []
+      const visit = (rules: CSSRuleList) => {
+        for (const rule of rules) {
+          if (rule instanceof CSSImportRule) {
+            if (rule.styleSheet) imported.push(rule.styleSheet)
+          } else if (rule instanceof CSSStyleRule || rule instanceof CSSKeyframesRule) {
+            const text = rule.cssText
+            if (BLANK.test(text)) blank.set(text, [...(blank.get(text) ?? []), rule])
+          } else if (rule instanceof CSSGroupingRule) visit(rule.cssRules)
+        }
+      }
+      try {
+        visit(sheet.cssRules)
+      } catch {
+        /* cross-origin without CORS: said where its rules are read */
+      }
+      if (blank.size) {
+        const written = new Map<string, string[]>()
+        const compare = (block: Block) => {
+          for (const item of block.items) {
+            if (typeof item === 'string') continue
+            const atRule = /^@(?!(?:-webkit-)?keyframes\b)/i.test(item.prelude)
+            const text = !atRule && item.text.includes('var(') ? serialized(item.text) : ''
+            if (blank.has(text)) written.set(text, [...(written.get(text) ?? []), inFull(item)])
+            else compare(item)
+          }
+        }
+        /* comments out first: one may hold a brace or a quote */
+        compare(
+          blocksOf((await sourceOf(sheet)).replace(/("(?:\\[^]|[^"\\])*"|'(?:\\[^]|[^'\\])*')|\/\*[^]*?\*\//g, '$1')),
+        )
+        for (const [text, rules] of blank) {
+          /* rules alike but for what was blanked are told apart by their order, when all are there */
+          const texts = written.get(text) ?? []
+          if (texts.length === rules.length || new Set(texts).size === 1)
+            rules.forEach((rule, i) => full.set(rule, texts[i] ?? texts[0]!))
+        }
+      }
+      for (const next of imported) await readInFull(next, read)
+    }
+    const unread: string[] = []
+    const textOf = (rule: CSSStyleRule | CSSKeyframesRule): string => {
+      const text = full.get(rule)
+      if (text === undefined && BLANK.test(rule.cssText))
+        unread.push(rule instanceof CSSStyleRule ? rule.selectorText : `@keyframes ${rule.name}`)
+      return text ?? rule.cssText
+    }
     const seen = new Set<CSSStyleSheet>()
     const walk = (rules: CSSRuleList, wrap: string[], base: string) => {
       for (const rule of [...rules]) {
@@ -516,7 +633,7 @@ export async function storybookPage({
             base,
           )
         else if (rule instanceof CSSKeyframesRule)
-          keyframes.push({ name: rule.name, text: wrapped(rule.cssText, wrap) })
+          keyframes.push({ name: rule.name, text: wrapped(textOf(rule), wrap) })
         else if (typeof CSSPropertyRule !== 'undefined' && rule instanceof CSSPropertyRule)
           definitions.push({ name: rule.name, text: rule.cssText })
         else if (typeof CSSCounterStyleRule !== 'undefined' && rule instanceof CSSCounterStyleRule)
@@ -532,7 +649,7 @@ export async function storybookPage({
           const scoped = wrap.some((at) => at.startsWith('@scope'))
           if (DOCUMENT_ONLY.test(rule.selectorText) || !matchingSelectors(rule.selectorText, live, scoped).length)
             continue
-          const texts = [absolute(rule.cssText, base)]
+          const texts = [absolute(textOf(rule), base)]
           /* The story's parent is absent from the imported component. Resolve explicit
              inheritance on the root at this rule's cascade position and specificity.
              The same selector on descendants must still inherit from their live parent. */
@@ -552,6 +669,7 @@ export async function storybookPage({
       }
     }
     const sheets = [...document.styleSheets, ...(document.adoptedStyleSheets ?? [])]
+    for (const sheet of sheets) await readInFull(sheet)
     for (const sheet of sheets) {
       if (seen.has(sheet)) continue
       seen.add(sheet)
@@ -561,6 +679,10 @@ export async function storybookPage({
         if (sheet.href) warnings.push(`a stylesheet from ${new URL(sheet.href).host} could not be read (no CORS)`)
       }
     }
+    if (unread.length)
+      warnings.push(
+        `some values could not be read (a shorthand with var() and a longhand after it, in a sheet whose source is not to be had): ${[...new Set(unread)].slice(0, 5).join(', ')}${new Set(unread).size > 5 ? ', …' : ''}`,
+      )
     /* -- custom properties, resolved where the root is (a decorator may set the theme) -- */
     const computed = getComputedStyle(root)
     const vars: Record<string, string> = {}

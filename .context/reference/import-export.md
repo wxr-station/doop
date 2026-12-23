@@ -162,7 +162,8 @@ page: [INDEX.md](INDEX.md).
   which sends captures to MCP `import_storybook` with an agent key, waiting and trying again, up to six times
   20 s apart, when Doop answers with its import rate limit): props from the preview's
   story store (enum and boolean controls as enum props, shown string args as text props), each
-  value re-rendered over the addons channel, CSS from the CSSOM (with the `@property`, `@keyframes` and other at-rules
+  value re-rendered over the addons channel, CSS from the CSSOM (a rule it blanks, a shorthand with a `var()` then a
+  longhand, from the sheet's source, when the browser reads that block back as the same rule; else warned of; with the `@property`, `@keyframes` and other at-rules
   it names), decorators stepped past, dark
   through a theme global or `prefers-color-scheme`. `buildKit` turns the class differences between
   renders into `[data-<prop>]` rules, `.dark` into `[data-doop-theme="dark"]`, theme colors into

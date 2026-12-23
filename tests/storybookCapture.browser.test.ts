@@ -96,6 +96,83 @@ describe.skipIf(!findBrowserPath())('capturing a Storybook story', () => {
     expect(await family()).toBe('monospace')
   })
 
+  describe('a shorthand holding a var(), then one of its longhands (blank in the CSSOM)', () => {
+    /** The rules captured with this sheet on the story's page, and what the capture warned of. */
+    const captured = async (add: () => Promise<unknown>) => {
+      await tab().open(new URL('iframe.html?id=ui-button--default', fixtureUrl('')).href)
+      await add()
+      const { base } = await acquireComponent({ ...tab(), open: async () => {} }, new URL(fixtureUrl('')), component)
+      return {
+        css: base.rules.join('\n'),
+        warnings: base.warnings.filter((text) => text.includes('could not be read')),
+      }
+    }
+    const styled = (content: string) => captured(() => page.addStyleTag({ content }))
+    const BLANK = /[{;]\s*(?!--)[\w-]+:\s*;/
+
+    it('is read from the sheet’s source, every declaration in its order', async () => {
+      const { css, warnings } = await styled(`
+        .btn { color: red; border: var(--w) solid var(--ink); border-left: 8px solid blue; }
+        .label { font: var(--f); font-size: 12px; padding: var(--p) !important; padding-left: 0 }`)
+      expect(css).toContain('.btn { color: red; border: var(--w) solid var(--ink); border-left: 8px solid blue; }')
+      expect(css).toContain(
+        '.label { font: var(--f); font-size: 12px; padding: var(--p) !important; padding-left: 0px; }',
+      )
+      expect(css).not.toMatch(BLANK)
+      expect(warnings).toEqual([])
+    })
+
+    it('is read from a linked sheet, its url()s resolved', async () => {
+      const { css, warnings } = await captured(() =>
+        page.evaluate(async () => {
+          const text = '.btn { background: var(--b); background-image: url(https://a.example/x.png); }'
+          const link = Object.assign(document.createElement('link'), { rel: 'stylesheet' })
+          link.href = URL.createObjectURL(new Blob([text], { type: 'text/css' }))
+          await new Promise((resolve) => {
+            link.onload = resolve
+            document.head.append(link)
+          })
+        }),
+      )
+      expect(css).toContain('background: var(--b); background-image: url("https://a.example/x.png");')
+      expect(warnings).toEqual([])
+    })
+
+    it('tells rules alike but for the lost value apart, and survives text that looks like CSS', async () => {
+      const { css, warnings } = await styled(String.raw`
+        /* } .btn { padding: var(--no); padding-left: 0 } " */
+        .btn::before { content: "} ; { /* no */"; margin: var(--m); margin-top: 0 }
+        .btn { background: url("data:image/svg+xml;utf8,<svg a='{;}'/>") }
+        .btn { padding: var(--one); padding-left: 0 }
+        @media (min-width: 1px) { @supports (color: red) { .btn { padding: var(--two); padding-left: 0 } } }
+        .btn { &:hover { inset: var(--i); top: 0 } }
+        .\31 0\:x, .btn:not(.a\{b) { gap: var(--g); row-gap: 1px }`)
+      expect(css).toMatch(/content: "\} ; \{ \/\* no \*\/"; margin: var\(--m\); margin-top: 0px;/)
+      expect(css.indexOf('padding: var(--one); padding-left: 0px;')).toBeGreaterThan(-1)
+      expect(css).toMatch(
+        /@media \(min-width: 1px\)\{@supports \(color: red\)\{\.btn \{ padding: var\(--two\); padding-left: 0px; \}/,
+      )
+      expect(css).toContain('&:hover { inset: var(--i); top: 0px; }')
+      expect(css).toContain('gap: var(--g); row-gap: 1px;')
+      expect(css).not.toContain('--no')
+      expect(css).not.toMatch(BLANK)
+      expect(warnings).toEqual([])
+    })
+
+    it('is said, and left as the CSSOM has it, when the sheet has no source', async () => {
+      const { css, warnings } = await captured(() =>
+        page.evaluate(() => {
+          const sheet = document.head.appendChild(document.createElement('style')).sheet!
+          sheet.insertRule('.btn { color: green; border: var(--w) solid; border-left: 0 }')
+        }),
+      )
+      expect(css).toMatch(BLANK)
+      expect(css).toContain('color: green')
+      expect(warnings).toHaveLength(1)
+      expect(warnings[0]).toContain('.btn')
+    })
+  })
+
   it('preserves a root class reset across the capture, including descendant and variant fonts', async () => {
     await tab().open(new URL('iframe.html?id=ui-button--default', fixtureUrl('')).href)
     await page.addStyleTag({
