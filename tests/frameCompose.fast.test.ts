@@ -266,3 +266,79 @@ describe('composeFrame', () => {
     expect(composeFrame(DOCUMENTS.bodyOnly, other)).toEqual(base)
   })
 })
+
+describe('the stylesheet of a component drawn as captured', () => {
+  const captured = (id: string) =>
+    `<div class="${id}" data-doop-instance="${id}" data-doop-rev="1" title="a > b" data-doop-overrides="{&quot;a&quot;:{&quot;captured&quot;:true}}">x</div>`
+  const sheets = (html: string) =>
+    [...html.matchAll(/<style data-doop-component-css="([^"]+)">\n([^]*?)\n<\/style>/g)].map(([, id, css]) => ({
+      id,
+      css,
+    }))
+  const compose = (html: string) => composeFrame(html, RESOURCES)
+
+  it('loads before the others, as written', () => {
+    for (const body of [captured('cbutton') + instance('ccard'), captured('ccard') + instance('cother')]) {
+      const { html } = compose(body)
+      expect(sheets(html)[0]!.id).toBe(body.includes('"ccard" data-doop-rev="1" title') ? 'ccard' : 'cbutton')
+      expect(html).not.toContain(':where([data-doop-overrides')
+      /* composing what was composed changes nothing */
+      expect(compose(html).html).toBe(html)
+    }
+  })
+
+  it('stays in place too for the component’s other instances', () => {
+    const { html, shared } = compose(captured('cbutton') + instance('cbutton') + instance('ccard'))
+    const own = sheets(html).filter(({ id }) => id === 'cbutton')
+    expect(own).toHaveLength(2)
+    expect(sheets(html)[0]).toEqual(own[0])
+    expect(own[0]!.css).toContain(`"cbutton"]:where([data-doop-overrides`)
+    expect(own[1]!.css).toContain(`"cbutton"]:not(:where([data-doop-overrides`)
+    expect(shared).toContain(own[1]!.css)
+    expect(compose(html).html).toBe(html)
+  })
+
+  it('keeps its place on every kind of document, however often it is composed', () => {
+    for (const document of Object.values(DOCUMENTS)) {
+      const source = document.replace(
+        /<div data-doop-instance="c\w+"[^]*?<\/div>/,
+        captured('cbutton') + instance('ccard'),
+      )
+      const once = compose(source).html
+      expect(compose(once).html).toBe(once)
+      if (source !== document) expect(sheets(once).map(({ id }) => id)).toEqual(['cbutton', 'ccard'])
+    }
+  })
+
+  it('takes the component’s links along, before it', () => {
+    const { html } = compose(DOCUMENTS.full.replace(instance('ccard'), instance('cbutton') + captured('ccard')))
+    const at = ['inter.css', 'component-css="ccard"', 'component-css="cbutton"'].map((text) => html.indexOf(text))
+    expect(at).toEqual([...at].sort((a, b) => a - b))
+    expect(html.split('inter.css')).toHaveLength(2)
+  })
+
+  it('comes before the rules of a main in the frame, however often it is composed', () => {
+    const source = DOCUMENTS.full
+      .replace('</head>', '<style data-doop-component-source="cscreen">.x{}</style></head>')
+      .replace(instance('ccard'), captured('cbutton'))
+    const { html } = compose(source)
+    expect(html.indexOf('component-css="cbutton"')).toBeLessThan(html.indexOf('component-source'))
+    expect(html.indexOf('body{color')).toBeLessThan(html.indexOf('component-css="cbutton"'))
+    expect(compose(html).html).toBe(html)
+    expect(stripSharedBlocks(html)).toBe(source)
+  })
+
+  it('leaves a component’s links before its own sheet, after the sheets before it', () => {
+    const linked = component('clinked', { head: ['<link rel="stylesheet" href="https://a.example/b.css">'] })
+    const html = syncComponentHead(DOCUMENTS.full, [BUTTON, linked])
+    const at = ['component-css="cbutton"', 'b.css', 'component-css="clinked"'].map((text) => html.indexOf(text))
+    expect(at).toEqual([...at].sort((a, b) => a - b))
+  })
+
+  it('is untouched where nothing is captured, a label reading “captured” included', () => {
+    const label = captured('cbutton').replace('&quot;captured&quot;:true', '&quot;text&quot;:&quot;captured&quot;')
+    expect(sheets(compose(instance('ccard') + label).html)).toEqual(
+      sheets(compose(instance('ccard') + instance('cbutton')).html),
+    )
+  })
+})

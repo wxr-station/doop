@@ -124,22 +124,94 @@ function markedHeadTag(tag: string): string {
   return tag.replace(/^<(link|script)\b/i, `<$1 ${DOOP_ATTR.componentHead}`)
 }
 
+/** An instance's opening tag up to its overrides marker (`markRoot` in shared/componentEngine.ts
+ *  writes the instance's id before it). */
+const CAPTURED_MARK = '&quot;captured&quot;:true'
+const MARKED_INSTANCE = new RegExp(
+  `\\s${DOOP_ATTR.instance}="([^"]+)"(?:\\s+[^\\s=>"]+(?:="[^"]*")?)*?\\s+${DOOP_ATTR.overrides}="([^"]*)"`,
+  'g',
+)
+
+/** How many instances of each component this document draws as captured (shared/libraryParts.ts). */
+function capturedCounts(html: string): Map<string, number> {
+  const counts = new Map<string, number>()
+  if (!html.includes(CAPTURED_MARK)) return counts
+  for (const [, id = '', overrides = ''] of html.matchAll(MARKED_INSTANCE))
+    if (overrides.includes(CAPTURED_MARK) && marksCaptured(overrides)) counts.set(id, (counts.get(id) ?? 0) + 1)
+  return counts
+}
+
+/** Whether an overrides marker says its own instance is captured, not a hidden part it keeps. */
+function marksCaptured(overrides: string): boolean {
+  try {
+    const parts: unknown = JSON.parse(overrides.replace(/&quot;/g, '"').replace(/&amp;/g, '&'))
+    return Object.values(parts as Record<string, { captured?: unknown } | null>).some((part) => part?.captured === true)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Each component's stylesheet by where this document loads it. An instance drawn as captured is a
+ * screen's own markup, which the screen's rules style: its component's rules weigh the same
+ * (`:where()` scoping), so they come `first`, before the other components' sheets, and only fill in
+ * what the screen leaves out. In the frame holding the screen's main its rules are the frame's
+ * (`COMPONENT_SOURCE`), and they come before those. A component that also has other
+ * instances here keeps a sheet `inPlace` for those. Taking an instance for a captured one by
+ * mistake costs it its place in the order, never its rules.
+ */
+function sheetsFor(html: string, defs: readonly SharedComponent[]) {
+  const first = new Map<string, string>()
+  const inPlace = new Map<string, string>()
+  const captured = capturedCounts(html)
+  for (const { id, css } of defs) {
+    if (!css.trim()) continue
+    const count = captured.get(id)
+    if (!count) inPlace.set(id, css)
+    else if (count === html.split(` ${DOOP_ATTR.instance}="${id}"`).length - 1) first.set(id, css)
+    else {
+      const scope = `[${DOOP_ATTR.instance}="${id}"]`
+      const mark = `:where([${DOOP_ATTR.overrides}*='"captured":true'])`
+      first.set(id, css.replaceAll(scope, `${scope}${mark}`))
+      inPlace.set(id, css.replaceAll(scope, `${scope}:not(${mark})`))
+    }
+  }
+  return { first, inPlace }
+}
+
+const sheetBlock = (id: string, css: string) => `<style ${DOOP_ATTR.componentCss}="${id}">\n${css}\n</style>`
+
 /** Put exactly the component stylesheets this document needs into its head. */
 export function syncComponentHead(html: string, defs: readonly SharedComponent[]): string {
   /* a hollow component has no stylesheet to put back: its instances keep the one they have */
   const stripped = stripComponentHead(html, new Set(defs.filter(isHollow).map((def) => def.id)))
-  const blocks: string[] = []
-  for (const def of defs) {
-    /* a tag the frame has of its own, or one another component already brought, is not repeated */
-    for (const tag of def.head) {
-      const marked = markedHeadTag(tag)
-      if (!stripped.includes(tag) && !blocks.includes(marked)) blocks.push(marked)
-    }
-    if (def.css.trim()) blocks.push(`<style ${DOOP_ATTR.componentCss}="${def.id}">\n${def.css}\n</style>`)
+  const { first, inPlace } = sheetsFor(html, defs)
+  const brought = new Set<string>()
+  const blocksOf = (sheets: ReadonlyMap<string, string>, used: readonly SharedComponent[]) =>
+    used.flatMap((def) => {
+      /* a tag the frame has of its own, or one another component already brought, is not repeated */
+      const tags = def.head.filter((tag) => !stripped.includes(tag) && !brought.has(tag))
+      for (const tag of tags) brought.add(tag)
+      const css = sheets.get(def.id)
+      return [...tags.map(markedHeadTag), ...(css ? [sheetBlock(def.id, css)] : [])]
+    })
+  const early = blocksOf(
+    first,
+    defs.filter((def) => first.has(def.id)),
+  )
+  const blocks = blocksOf(inPlace, defs)
+  const source = early.length ? stripped.search(COMPONENT_SOURCE) : -1
+  if (source < 0) {
+    const all = [...early, ...blocks]
+    if (!all.length) return stripped === html ? html : stripped
+    return insertIntoHead(stripped, all.join('\n'))
   }
-  if (!blocks.length) return stripped === html ? html : stripped
-  return insertIntoHead(stripped, blocks.join('\n'))
+  const placed = `${stripped.slice(0, source)}${early.join('\n')}\n${stripped.slice(source)}`
+  return blocks.length ? insertIntoHead(placed, blocks.join('\n')) : placed
 }
+
+/** The rules of a main written in this frame (`mainFrameDoc` in shared/componentCommands.ts). */
+const COMPONENT_SOURCE = new RegExp(`<style\\b[^>]*\\s${DOOP_ATTR.componentSource}=`, 'i')
 
 export function insertIntoHead(html: string, block: string): string {
   const { start, headOpenEnd, headClose, bodyStart } = headSlots(html)
@@ -213,7 +285,8 @@ export interface ComposedFrame {
 
 /**
  * The self-contained document, with what was put into it as a value to compare: the source
- * with the stylesheets and head tags of the components it uses at the end of its head, and
+ * with the stylesheets and head tags of the components it uses at the end of its head (for a
+ * captured part's, see `sheetsFor`), and
  * the values of the tokens it names (its components' rules included) first in it.
  * Idempotent, and the same for a source and for a document that already carries blocks,
  * whatever they held. `html` is the input itself when nothing changed.
@@ -227,7 +300,12 @@ export function composeFrame(source: string, resources: FrameResources, options:
   const withComponents = syncComponentHead(design, defs)
   const tokens = tokensCss(tokensUsedBy(withComponents, resources.tokens), resources.themes)
   const html = placeTokenBlock(withComponents, tokens)
-  const shared = [tokens, ...defs.map((def) => `${def.id}\n${def.css}\n${def.head.join('\n')}`)].join('\u0000')
+  const { first, inPlace } = sheetsFor(design, defs)
+  const shared = [
+    tokens,
+    ...defs.map((def) => `${def.id}\n${def.head.join('\n')}`),
+    ...[first, inPlace].flatMap((sheets) => ['', ...[...sheets].map(([id, css]) => `${id}\n${css}`)]),
+  ].join('\u0000')
   return { html: (html === source ? source : html) as ComposedHtml, shared }
 }
 
