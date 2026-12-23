@@ -185,7 +185,7 @@ page: [INDEX.md](INDEX.md).
   renders the captured markup exactly and stays pixel-identical; its props come from the mapped attributes. The
   screen keeps its own rules for the classes drawn inside such an instance (the library's classes as the app loaded
   them, an app utility class, a sub-element's class: the kit rewrote the library component's own to prop rules, so
-  nothing else styles them), and the library component's own sheet loads before the others for such an instance
+  nothing else styles them), and the library component's own sheet loads first in the head for such an instance
   (`sheetsFor` in `shared/frameCompose.ts`), so it only fills in what the screen leaves out. A drawn instance's marker holds its captured root, its children read back from the
   DOM (`shared/componentCss.ts`, `persistedParts` and `readInstance` in `shared/componentEngine.ts`). A part
   that cannot be (no root key in the published template, two components marked alike, a prop or slot of the screen

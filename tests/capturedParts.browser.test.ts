@@ -134,13 +134,20 @@ describe.skipIf(!findBrowserPath())('library parts drawn as captured', () => {
     expect((await styles(compose(expand(alone, DEFS)), '.ui-columns'))[0]!.height).toBe('80px')
   })
 
-  it('lose no rules to a marker misread: a screen whose hidden part was captured', async () => {
+  it('look the same in the screen’s own main, whose rules are the frame’s', async () => {
+    const drawn = expand(screen.template, DEFS)
+    const main = `<!doctype html><html><head>\n<style data-doop-component-source="screen">\n${APP}\n</style>\n</head><body>${drawn}</body></html>`
+    const html = composeFrameHtml(main, { tokens: [], themes: [], components: DEFS })
+    expect((await styles(html, '.ui-columns'))[0]).toMatchObject({ height: '180px' })
+    expect((await styles(html, '.ui-card'))[0]).toMatchObject({ paddingTop: '0px' })
+  })
+
+  it('are told from a screen that only keeps a hidden one', async () => {
     const hidden =
       '{&quot;k&quot;:{&quot;hidden&quot;:true,&quot;use&quot;:{&quot;parts&quot;:{&quot;r&quot;:{&quot;captured&quot;:true}}}}}'
     const drawn = expand('<doop-use component="screen"></doop-use>', DEFS)
     const html = compose(drawn.replace(/(data-doop-instance="screen")/, `$1 data-doop-overrides="${hidden}"`))
-    const view = await pages.open()
-    await view.setContent(html)
-    expect(await view.$eval('.screen', (el) => getComputedStyle(el).width)).toBe('600px')
+    expect((await styles(html, '.ui-card'))[0]).toMatchObject({ paddingTop: '0px' })
+    expect((await styles(html, '.ui-columns'))[0]).toMatchObject({ height: '180px' })
   })
 })

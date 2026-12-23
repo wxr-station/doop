@@ -298,6 +298,25 @@ describe('the stylesheet of a component drawn as captured', () => {
     expect(compose(html).html).toBe(html)
   })
 
+  it('keeps its place on every kind of document, however often it is composed', () => {
+    for (const document of Object.values(DOCUMENTS)) {
+      const source = document.replace(
+        /<div data-doop-instance="c\w+"[^]*?<\/div>/,
+        captured('cbutton') + instance('ccard'),
+      )
+      const once = compose(source).html
+      expect(compose(once).html).toBe(once)
+      if (source !== document) expect(sheets(once).map(({ id }) => id)).toEqual(['cbutton', 'ccard'])
+    }
+  })
+
+  it('leaves a component’s links before its own sheet, after the sheets before it', () => {
+    const linked = component('clinked', { head: ['<link rel="stylesheet" href="https://a.example/b.css">'] })
+    const html = syncComponentHead(DOCUMENTS.full, [BUTTON, linked])
+    const at = ['component-css="cbutton"', 'b.css', 'component-css="clinked"'].map((text) => html.indexOf(text))
+    expect(at).toEqual([...at].sort((a, b) => a - b))
+  })
+
   it('is untouched where nothing is captured, a label reading “captured” included', () => {
     const label = captured('cbutton').replace('&quot;captured&quot;:true', '&quot;text&quot;:&quot;captured&quot;')
     expect(sheets(compose(instance('ccard') + label).html)).toEqual(
