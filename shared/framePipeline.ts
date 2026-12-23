@@ -28,7 +28,7 @@ import {
   type ComponentIssue,
   type ComponentProp,
 } from './components.ts'
-import { componentClosure, instanceCss, sourceOf } from './frameCompose.ts'
+import { componentClosure, sourceOf } from './frameCompose.ts'
 import { hostIconLinks } from './hostedIcons.ts'
 import { refuseUnclosedUses } from './writeRefusal.ts'
 import { restingHtml, rendersWhole } from './frameRest.ts'
@@ -404,12 +404,11 @@ export function prepareChunk(
   const adoption: LibraryAdoption = { by, added: [] }
   const ctx = contextFor(store, adoption)
   const expanded = expandUses(chunk, ctx)
-  const cssOf = instanceCss(expanded)
   const styles = store.leanFrames
     ? []
     : closureOf(usedComponentIds(expanded), store)
         .filter((def) => def.css.trim() && !soFar.includes(`${DOOP_ATTR.componentCss}="${def.id}"`))
-        .map((def) => `<style ${DOOP_ATTR.componentCss}="${def.id}">\n${cssOf(def)}\n</style>`)
+        .map((def) => `<style ${DOOP_ATTR.componentCss}="${def.id}">\n${def.css}\n</style>`)
   /* a use expanded here is gone by the last chunk's pass: what it had to say is said now */
   return { html: `${styles.join('\n')}${expanded}`, issues: ctx.issues, adopted: adoption.added }
 }

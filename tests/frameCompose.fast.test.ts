@@ -268,26 +268,40 @@ describe('composeFrame', () => {
 })
 
 describe('the stylesheet of a component drawn as captured', () => {
-  const marked = (id: string, overrides: string) =>
-    `<div class="${id}" data-doop-instance="${id}" data-doop-rev="1" title="a > b" data-doop-overrides="${overrides}">x</div>`
+  const captured = (id: string) =>
+    `<div class="${id}" data-doop-instance="${id}" data-doop-rev="1" title="a > b" data-doop-overrides="{&quot;a&quot;:{&quot;captured&quot;:true}}">x</div>`
+  const sheets = (html: string) =>
+    [...html.matchAll(/<style data-doop-component-css="([^"]+)">\n([^]*?)\n<\/style>/g)].map(([, id, css]) => ({
+      id,
+      css,
+    }))
   const compose = (html: string) => composeFrame(html, RESOURCES)
-  const EXEMPT = ':not(:where([data-doop-overrides*=\'"captured":true\']))'
 
-  it('is kept off that instance, and only that component’s is changed', () => {
-    const { html, shared } = compose(
-      marked('cbutton', '{&quot;a&quot;:{&quot;captured&quot;:true}}') + instance('ccard'),
-    )
-    expect(html).toContain(`:where([data-doop-instance="cbutton"]${EXEMPT}).cbutton`)
-    expect(html).toContain(CARD.css)
-    expect(shared).toContain(EXEMPT)
-    /* composing what was composed changes nothing */
+  it('loads before the others, as written', () => {
+    for (const body of [captured('cbutton') + instance('ccard'), captured('ccard') + instance('cother')]) {
+      const { html } = compose(body)
+      expect(sheets(html)[0]!.id).toBe(body.includes('"ccard" data-doop-rev="1" title') ? 'ccard' : 'cbutton')
+      expect(html).not.toContain(':where([data-doop-overrides')
+      /* composing what was composed changes nothing */
+      expect(compose(html).html).toBe(html)
+    }
+  })
+
+  it('stays in place too for the component’s other instances', () => {
+    const { html, shared } = compose(captured('cbutton') + instance('cbutton') + instance('ccard'))
+    const own = sheets(html).filter(({ id }) => id === 'cbutton')
+    expect(own).toHaveLength(2)
+    expect(sheets(html)[0]).toEqual(own[0])
+    expect(own[0]!.css).toContain(`"cbutton"]:where([data-doop-overrides`)
+    expect(own[1]!.css).toContain(`"cbutton"]:not(:where([data-doop-overrides`)
+    expect(shared).toContain(own[1]!.css)
     expect(compose(html).html).toBe(html)
   })
 
-  it('stays as written for every other instance', () => {
-    /* a label reading “captured”, and a captured part held in an outer one’s overrides */
-    const label = marked('cbutton', '{&quot;a&quot;:{&quot;text&quot;:&quot;captured&quot;}}')
-    const held = marked('ccard', '{&quot;a&quot;:{&quot;html&quot;:&quot;\\&quot;captured\\&quot;:true&quot;}}')
-    for (const html of [label, held, instance('cbutton')]) expect(compose(html).html).not.toContain(':not(')
+  it('is untouched where nothing is captured, a label reading “captured” included', () => {
+    const label = captured('cbutton').replace('&quot;captured&quot;:true', '&quot;text&quot;:&quot;captured&quot;')
+    expect(sheets(compose(instance('ccard') + label).html)).toEqual(
+      sheets(compose(instance('ccard') + instance('cbutton')).html),
+    )
   })
 })

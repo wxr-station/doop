@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import { findBrowserPath } from '../server/screenshot.ts'
 import { extractComponentCss } from '../shared/componentCss.ts'
 import { contextOfDefs, expandUses, findMarked } from '../shared/componentEngine.ts'
-import { detachAllOf } from '../shared/componentCommands.ts'
 import type { ComponentDef } from '../shared/components.ts'
 import { DOOP_ATTR } from '../shared/doopAttrs.ts'
 import { composeFrameHtml } from '../shared/frameCompose.ts'
@@ -11,7 +10,7 @@ import { pagePerTest } from './browser.ts'
 
 /*
  * A screen imported from a Storybook, its library parts drawn as captured: styled by the screen's
- * rules alone, in the order the app loaded them, wherever the library's own stylesheet comes.
+ * rules first, whatever order the components come in; the library's own only fill in.
  */
 
 const LIBRARY = `.ui-columns { height: 80px; color: rgb(1, 1, 1) }
@@ -80,8 +79,7 @@ const imported = useLibraryParts(
 const screen = component('screen', imported.html, APP, [columns, card])
 const DEFS = [columns, card, screen]
 
-const page = (body: string, sheet = '') =>
-  `<!doctype html><html><head><style>${sheet}</style></head><body>${body}</body></html>`
+const page = (body: string) => `<!doctype html><html><head></head><body>${body}</body></html>`
 const compose = (body: string, components = DEFS) =>
   composeFrameHtml(page(body), { tokens: [], themes: [], components })
 
@@ -123,13 +121,26 @@ describe.skipIf(!findBrowserPath())('library parts drawn as captured', () => {
     expect(parts.map((part) => part.height)).toEqual(['180px', '80px'])
   })
 
-  it('keep their look when cut loose', async () => {
-    /* in the frame holding the screen's main, whose own sheet is the app's */
-    const body = `${imported.html}<doop-use component="columns"></doop-use>`
-    const { html, count } = detachAllOf(page(expand(body, DEFS), APP), columns)
-    expect(count).toBe(2)
-    const parts = await styles(composeFrameHtml(html, { tokens: [], themes: [], components: DEFS }), '.ui-columns')
-    expect(parts[0]!.height).toBe('180px')
-    expect(parts[1]!.height).toBe('80px')
+  it('take from the library what the screen has no rule for', async () => {
+    /* an import can lose a declaration, and a part can be placed in a frame without its screen */
+    const bare = { ...screen, css: screen.css.replace('height: 80px; color: rgb(1, 1, 1)', '') }
+    const html = compose(expand('<doop-use component="screen"></doop-use>', [columns, card, bare]), [
+      columns,
+      card,
+      bare,
+    ])
+    expect((await styles(html, '.ui-columns'))[0]).toMatchObject({ height: '180px', color: 'rgb(1, 1, 1)' })
+    const alone = imported.html.match(/<doop-use component="card"[^]*<\/doop-use>/)![0]
+    expect((await styles(compose(expand(alone, DEFS)), '.ui-columns'))[0]!.height).toBe('80px')
+  })
+
+  it('lose no rules to a marker misread: a screen whose hidden part was captured', async () => {
+    const hidden =
+      '{&quot;k&quot;:{&quot;hidden&quot;:true,&quot;use&quot;:{&quot;parts&quot;:{&quot;r&quot;:{&quot;captured&quot;:true}}}}}'
+    const drawn = expand('<doop-use component="screen"></doop-use>', DEFS)
+    const html = compose(drawn.replace(/(data-doop-instance="screen")/, `$1 data-doop-overrides="${hidden}"`))
+    const view = await pages.open()
+    await view.setContent(html)
+    expect(await view.$eval('.screen', (el) => getComputedStyle(el).width)).toBe('600px')
   })
 })

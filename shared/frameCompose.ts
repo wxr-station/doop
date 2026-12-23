@@ -124,39 +124,51 @@ function markedHeadTag(tag: string): string {
   return tag.replace(/^<(link|script)\b/i, `<$1 ${DOOP_ATTR.componentHead}`)
 }
 
-/** An instance's opening tag up to an overrides marker saying it is drawn as captured
- *  (`markRoot` in shared/componentEngine.ts writes the instance's id before it). Nested
- *  overrides escape their quotes again, so only the root's own marker matches. */
+/** An instance's opening tag up to an overrides marker holding a captured part (`markRoot` in
+ *  shared/componentEngine.ts writes the instance's id before it). */
 const CAPTURED_MARK = '&quot;captured&quot;:true'
 const CAPTURED_INSTANCE = new RegExp(
   `\\s${DOOP_ATTR.instance}="([^"]+)"(?:\\s+[^\\s=>"]+(?:="[^"]*")?)*?\\s+${DOOP_ATTR.overrides}="[^"]*${CAPTURED_MARK}`,
   'g',
 )
 
-/** The components with an instance in this document drawn as captured (shared/libraryParts.ts). */
-function capturedIn(html: string): Set<string> {
-  if (!html.includes(CAPTURED_MARK)) return new Set()
-  return new Set([...html.matchAll(CAPTURED_INSTANCE)].map((match) => match[1]!))
+/**
+ * The stylesheets of these components, in the order this document loads them. An instance drawn
+ * as captured (shared/libraryParts.ts) is a screen's own markup, which the screen's rules style:
+ * its component's rules weigh the same (`:where()` scoping), so they come before every other
+ * sheet, where they only fill in what the screen leaves out. A component that also has other
+ * instances here keeps its sheet in place for those. Taking an instance for a captured one by
+ * mistake costs it its place in the order, never its rules.
+ */
+function sheetsFor(html: string, defs: readonly SharedComponent[]): { id: string; css: string }[] {
+  const sheets = defs.filter((def) => def.css.trim()).map(({ id, css }) => ({ id, css }))
+  if (!html.includes(CAPTURED_MARK)) return sheets
+  const captured = countIds(html, CAPTURED_INSTANCE)
+  const all = countIds(html, new RegExp(`\\s${DOOP_ATTR.instance}="([^"]+)"`, 'g'))
+  const first: typeof sheets = []
+  const rest: typeof sheets = []
+  for (const { id, css } of sheets) {
+    const count = captured.get(id) ?? 0
+    if (!count) rest.push({ id, css })
+    else if (count === all.get(id)) first.push({ id, css })
+    else {
+      const scope = `[${DOOP_ATTR.instance}="${id}"]`
+      const mark = `:where([${DOOP_ATTR.overrides}*='"captured":true'])`
+      first.push({ id, css: css.replaceAll(scope, `${scope}${mark}`) })
+      rest.push({ id, css: css.replaceAll(scope, `${scope}:not(${mark})`) })
+    }
+  }
+  return [...first, ...rest]
 }
 
-/**
- * Each component's stylesheet as this document needs it. An instance drawn as captured is a
- * screen's own markup, styled by the screen's rules, which hold all the capture was drawn with:
- * its component's rules stay off it. They weigh the same as the screen's, so whichever sheet
- * came last would otherwise win. `:where()` adds no weight to the rules' other instances.
- */
-export function instanceCss(html: string): (def: Pick<SharedComponent, 'id' | 'css'>) => string {
-  const captured = capturedIn(html)
-  return ({ id, css }) => {
-    if (!captured.has(id)) return css
-    const scope = `[${DOOP_ATTR.instance}="${id}"]`
-    return css.replaceAll(scope, `${scope}:not(:where([${DOOP_ATTR.overrides}*='"captured":true']))`)
-  }
+function countIds(html: string, pattern: RegExp): Map<string, number> {
+  const counts = new Map<string, number>()
+  for (const [, id] of html.matchAll(pattern)) counts.set(id!, (counts.get(id!) ?? 0) + 1)
+  return counts
 }
 
 /** Put exactly the component stylesheets this document needs into its head. */
 export function syncComponentHead(html: string, defs: readonly SharedComponent[]): string {
-  const cssOf = instanceCss(html)
   /* a hollow component has no stylesheet to put back: its instances keep the one they have */
   const stripped = stripComponentHead(html, new Set(defs.filter(isHollow).map((def) => def.id)))
   const blocks: string[] = []
@@ -166,8 +178,9 @@ export function syncComponentHead(html: string, defs: readonly SharedComponent[]
       const marked = markedHeadTag(tag)
       if (!stripped.includes(tag) && !blocks.includes(marked)) blocks.push(marked)
     }
-    if (def.css.trim()) blocks.push(`<style ${DOOP_ATTR.componentCss}="${def.id}">\n${cssOf(def)}\n</style>`)
   }
+  for (const { id, css } of sheetsFor(html, defs))
+    blocks.push(`<style ${DOOP_ATTR.componentCss}="${id}">\n${css}\n</style>`)
   if (!blocks.length) return stripped === html ? html : stripped
   return insertIntoHead(stripped, blocks.join('\n'))
 }
@@ -258,8 +271,11 @@ export function composeFrame(source: string, resources: FrameResources, options:
   const withComponents = syncComponentHead(design, defs)
   const tokens = tokensCss(tokensUsedBy(withComponents, resources.tokens), resources.themes)
   const html = placeTokenBlock(withComponents, tokens)
-  const cssOf = instanceCss(design)
-  const shared = [tokens, ...defs.map((def) => `${def.id}\n${cssOf(def)}\n${def.head.join('\n')}`)].join('\u0000')
+  const shared = [
+    tokens,
+    ...defs.map((def) => `${def.id}\n${def.head.join('\n')}`),
+    ...sheetsFor(design, defs).map(({ id, css }) => `${id}\n${css}`),
+  ].join('\u0000')
   return { html: (html === source ? source : html) as ComposedHtml, shared }
 }
 

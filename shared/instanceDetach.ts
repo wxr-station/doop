@@ -1,14 +1,6 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
-import {
-  attrOf,
-  detachedFromIs,
-  detachedMarkup,
-  findAllMarked,
-  kidsOf,
-  setAttr,
-  withDetachedCss,
-} from './componentEngine.ts'
+import { attrOf, detachedMarkup, findAllMarked, kidsOf, setAttr, withDetachedCss } from './componentEngine.ts'
 import type { PropertySnapshot } from './componentPropertyCommand.ts'
 import { readOuter, type OuterCommand } from './outerInstance.ts'
 import { DOOP_ATTR } from './doopAttrs.ts'
@@ -126,7 +118,7 @@ export function prepareDetach(snapshot: PropertySnapshot, command: OuterCommand,
   if (
     matches.length !== 1 ||
     !root ||
-    !detachedFromIs(attrOf(root.el, DOOP_ATTR.detachedFrom), { id: saved.componentId, rev: saved.revision })
+    attrOf(root.el, DOOP_ATTR.detachedFrom) !== saved.componentId + '.' + saved.revision
   )
     return conflict
   if (length && (offset + length > root.start || consumers(source) !== expected)) return conflict
