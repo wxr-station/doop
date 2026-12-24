@@ -21,8 +21,8 @@ type Parts = InstanceOverrides['parts']
 interface CapturedOver {
   tag: string
   attrs: Record<string, string>
-  /** its enum props and their defaults, each shown as `data-<prop>` */
-  enums: Record<string, string>
+  /** its enum props and their defaults (null: none), each shown as `data-<prop>` */
+  enums: Record<string, string | null>
 }
 
 /** What a component keeps for its older captures: its roots by part key, the names of the props it
@@ -53,8 +53,8 @@ const ANY_KEY = ''
 function overOf(state: CapturedOn, readRoot: ReadRoot): [string | undefined, CapturedOver] | undefined {
   const root = readRoot(state.template)
   if (!root) return undefined
-  const enums: Record<string, string> = {}
-  for (const prop of state.props) if (prop.type === 'enum') enums[prop.name] = prop.default ?? ''
+  const enums: CapturedOver['enums'] = {}
+  for (const prop of state.props) if (prop.type === 'enum') enums[prop.name] = prop.default ?? null
   return [root.key, { tag: root.tag, attrs: root.attrs, enums }]
 }
 
@@ -243,7 +243,8 @@ function drawnRecord(
   const shown = new Set<string>()
   for (const name of followedProps(key, part, on, readRoot)) {
     const value = props?.[name] ?? over?.enums[name]
-    if (!value) continue
+    /* an empty value is one, `data-tone=""` */
+    if (value === undefined || value === null) continue
     attrs[`data-${name}`] = value
     shown.add(`data-${name}`)
   }

@@ -508,6 +508,36 @@ describe('a captured table row placed by a frame', () => {
   })
 })
 
+describe('a captured root with an empty prop value', () => {
+  const tones = publication(1, FIRST.template, [enumProp('tone', ['', 'loud'])])
+  const chip = linkedDef(tones, 'Chip', 'Tester', 0)
+  const drawnAs = (tone: string) =>
+    `<main><button class="ui-chip" data-tone="${tone}" type="button">Mine</button></main>`
+  const source = (tone: string) =>
+    useLibraryParts(drawnAs(tone), [{ ...part, template: tones.template, props: tones.props }]).html
+
+  it.each([
+    ['made now', (html: string) => html],
+    [
+      'by an earlier version',
+      (html: string) => html.replace(/overrides="([^"]*)"/, (_, raw: string) => `overrides="${leaner(raw)}"`),
+    ],
+  ])('%s shows it, as captured and as edited', (_, made) => {
+    const drawn = expand(withIds(made(source(''))), [chip])
+    expect(seen(drawn)).toBe(seen(drawnAs('')))
+    const loud = expand(withIds(made(source('loud'))), [chip])
+    expect(seen(upgrade(loud.replace('data-tone="loud"', 'data-tone=""'), [chip]))).toBe(seen(drawnAs('')))
+  })
+
+  it('by an earlier version has none for a prop with no value and no default', () => {
+    const bare = { ...chip, props: [{ name: 'tone', type: 'enum', options: ['', 'loud'] } as ComponentProp] }
+    const overrides = escapeAttr(JSON.stringify({ old: { captured: true, html: 'Mine' } }))
+    expect(expand(`<doop-use component="cchip00000" overrides="${overrides}"></doop-use>`, [bare])).not.toContain(
+      'data-tone',
+    )
+  })
+})
+
 describe('an ordinary instance', () => {
   const use = (parts: object) =>
     `<doop-use component="cchip00000" id="chip99" overrides="${JSON.stringify(parts).replaceAll('"', '&quot;')}"></doop-use>`
