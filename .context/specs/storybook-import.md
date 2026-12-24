@@ -157,10 +157,13 @@ not flat markup, so "Go to main component" opens the library and a comment on on
 - **Kept through every publication** (`shared/capturedRoot.ts`). The library's next template can have another
   root: another tag, part key or attributes. The captured root is found by its `captured` mark, never by the
   part key it was made under, and says all of itself: its tag, every attribute, and in `follows` the enum props
-  whose `data-<prop>` the engine writes from the instance's props. The template's root gives it nothing else.
-  A capture without `follows` is an older one, which left out what its template's root had too: the first
-  update of the component keeps the roots it had until then (`ComponentDef.source.capturedOver`, by part key),
-  and such captures stand on those. No stored frame is rewritten for it.
+  whose `data-<prop>` the engine writes from the instance's props. The template's root gives it nothing else, the
+  instance keeps every prop it was captured with, and an override made under the template's own root key is
+  merged into it. A capture without `follows` is an older one, which left out what its template's root had too:
+  the first revision that changes what the component renders keeps the roots it had until then
+  (`ComponentDef.source.capturedOver`, by part key, with the revision they start at), and such captures stand on
+  those. A copy on another canvas takes the kept roots along; a published snapshot does not carry them. No stored
+  frame is rewritten for it.
 - **A capture, not a live instance.** Its look is its overrides, so changing a prop in Doop or a newer
   publication of the library does not restyle it; resetting its overrides gives the library's own
   rendering (the screen's rules for the library's classes, as the app loaded them, still reach it there:

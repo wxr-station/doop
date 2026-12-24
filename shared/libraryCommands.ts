@@ -11,7 +11,7 @@ import {
   type CommandIds,
   type ComponentCommandStore,
 } from './componentCommands.ts'
-import { keptCapturedOver, parseTemplateRoot, setAttr } from './componentEngine.ts'
+import { parseTemplateRoot, setAttr } from './componentEngine.ts'
 import {
   MAX_COMPONENTS,
   MAX_COMPONENT_NAME,
@@ -155,7 +155,7 @@ function relinked(def: ComponentDef, snapshot: LibraryComponent, by: string, now
     props: snapshot.props,
     slots: snapshot.slots,
     source: {
-      ...keptRoots(def, snapshot),
+      ...rootsOf(bumped),
       canvasId: snapshot.canvasId,
       componentId: snapshot.id,
       rev: snapshot.rev,
@@ -167,15 +167,15 @@ function relinked(def: ComponentDef, snapshot: LibraryComponent, by: string, now
   return next
 }
 
-/** What a followed component keeps for its instances captured before a capture held its whole
- *  root (shared/capturedRoot.ts). */
-function keptRoots(
-  def: ComponentDef,
-  next: Pick<ComponentDef, 'code'>,
-): Pick<NonNullable<ComponentDef['source']>, 'capturedOver'> {
-  /* only a component that says how it shows in a page is ever drawn as captured */
-  if (!def.source?.capturedOver && !def.code?.rendered && !next.code?.rendered) return {}
-  return { capturedOver: keptCapturedOver(def) }
+/** The roots a component keeps for its older captures (shared/capturedRoot.ts), for its new source. */
+function rootsOf(def: ComponentDef): Pick<NonNullable<ComponentDef['source']>, 'capturedOver'> {
+  return def.source?.capturedOver ? { capturedOver: def.source.capturedOver } : {}
+}
+
+/** The same for a copy on another canvas, whose revisions are its own: on all of them. */
+function copiedRoots(origin: ComponentDef): ReturnType<typeof rootsOf> {
+  const kept = origin.source?.capturedOver
+  return kept ? { capturedOver: { ...kept, since: 0 } } : {}
 }
 
 /** `adoptionOf` for a command, whose refusal is a `ComponentError`. */
@@ -619,7 +619,7 @@ function importDependencies(
       rawCss: source.css(origin),
       mainFrameId: null,
       history: [],
-      source: { canvasId: source.canvasId, componentId: origin.id, rev: origin.rev },
+      source: { ...copiedRoots(origin), canvasId: source.canvasId, componentId: origin.id, rev: origin.rev },
       createdAt: now,
       updatedAt: now,
       updatedBy: store.by,
@@ -645,7 +645,7 @@ function importDependencies(
     description: origin.description,
     props: origin.props,
     ...(origin.code ? { code: origin.code } : {}),
-    source: { canvasId: source.canvasId, componentId: origin.id, rev: origin.rev },
+    source: { ...copiedRoots(origin), canvasId: source.canvasId, componentId: origin.id, rev: origin.rev },
     by: store.by,
     now: store.now(),
   })
@@ -661,8 +661,6 @@ function importDependencies(
 
 /** A copied component takes its origin's design, as an update of its main here. */
 function pullCopy(store: ComponentCommandStore, local: ComponentDef, origin: ComponentDef, source: CopySource) {
-  const roots = keptRoots(local, origin)
-  if (local.source && roots.capturedOver) store.saveComponent({ ...local, source: { ...local.source, ...roots } })
   store.unit(() =>
     updateComponentIn(store, local.id, {
       html: origin.template,
@@ -675,7 +673,7 @@ function pullCopy(store: ComponentCommandStore, local: ComponentDef, origin: Com
   const saved = requireComponent(store, local.id)
   store.saveComponent({
     ...saved,
-    source: { ...roots, canvasId: source.canvasId, componentId: origin.id, rev: origin.rev },
+    source: { ...rootsOf(saved), canvasId: source.canvasId, componentId: origin.id, rev: origin.rev },
   })
 }
 

@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { parseFragment, serializeOuter, type DefaultTreeAdapterTypes as Tree } from 'parse5'
 import { contextOfDefs, escapeAttr, expandUses, prepareInstances, templateFromMain } from '../shared/componentEngine.ts'
-import type { ComponentDef, ComponentProp, LibraryComponent, PartOverride } from '../shared/components.ts'
+import {
+  markRenderRev,
+  type ComponentDef,
+  type ComponentProp,
+  type LibraryComponent,
+  type PartOverride,
+} from '../shared/components.ts'
 import { restingHtml } from '../shared/frameRest.ts'
 import { wakingHtml } from '../shared/frameWake.ts'
 import { linkedDef, pullLinked } from '../shared/libraryCommands.ts'
@@ -30,7 +36,9 @@ const publication = (rev: number, template: string, props: ComponentProp[] = [])
   head: [],
   props,
   slots: [],
-  code: { rendered: { classes: ['ui-chip'], props: { 'data-tone': 'tone' } } } as LibraryComponent['code'],
+  code: {
+    rendered: { classes: ['ui-chip'], props: { 'data-tone': 'tone', disabled: 'disabled' } },
+  } as LibraryComponent['code'],
   rev,
   publishedAt: 0,
   publishedBy: 'Tester',
@@ -39,7 +47,7 @@ const publication = (rev: number, template: string, props: ComponentProp[] = [])
 const FIRST = publication(
   1,
   '<button class="sb-root ui-chip" type="button" data-doop-part="old"><span data-doop-part="olda">Sample</span></button>',
-  [enumProp('tone', ['quiet', 'loud'])],
+  [enumProp('tone', ['quiet', 'loud']), { name: 'disabled', type: 'boolean', default: 'false' }],
 )
 
 /** What a later publication may do to the root. */
@@ -75,7 +83,10 @@ function pulled(def: ComponentDef, next: LibraryComponent): ComponentDef {
     now: () => 1,
     components: () => [held],
     unit: <T>(work: () => T) => work(),
-    saveComponent: (saved: ComponentDef) => void (held = saved),
+    saveComponent: (saved: ComponentDef) => {
+      markRenderRev(saved, held)
+      held = saved
+    },
     announceAdopted: () => {},
     carryLibraryTokens: () => {},
     usage: () => ({ instances: 0, frames: [] }),
@@ -98,8 +109,8 @@ const part: LibraryPart = {
 
 const SCREEN = [
   '<main class="screen">',
-  '<button class="ui-chip big" type="button" data-tone="quiet" title="Out"><b>Outer</b>',
-  '<button-row><a class="ui-chip" data-tone="loud" href="/in">Inner</a></button-row></button>',
+  '<button class="ui-chip big" type="button" data-tone="quiet" title="Out" disabled=""><b>Outer</b>',
+  '<button-row><a class="ui-chip" data-tone="loud" disabled="" href="/in">Inner</a></button-row></button>',
   '</main>',
 ].join('')
 
@@ -154,6 +165,20 @@ const upgrade = (html: string, defs: ComponentDef[]) =>
     contextOfDefs(() => defs),
   )
 
+/** A component of the canvas's own holding the captured parts: its template, as its main is saved. */
+function screenOf(source: string): ComponentDef {
+  const root = parseFragment(
+    expand(withIds(source), [first])
+      .replace('<main', '<main data-doop-part="m0"')
+      .replace(/(<main[^>]*><button[^>]*) data-doop-instance/, '$1 data-doop-part="m1" data-doop-instance'),
+  ).childNodes[0] as Element
+  const template = templateFromMain(
+    root,
+    contextOfDefs(() => [first]),
+  )
+  return { ...first, id: 'cscreen000', name: 'Screen', template, props: [], source: undefined }
+}
+
 describe.each([
   ['now', captured],
   ['by an earlier version', older],
@@ -188,22 +213,7 @@ describe.each([
   })
 
   it.each(NEXT)('leave a frame placing their screen without overrides through %s', (_, next) => {
-    const root = parseFragment(
-      expand(withIds(source), [first])
-        .replace('<main', '<main data-doop-part="m0"')
-        .replace(/(<main[^>]*><button[^>]*) data-doop-instance/, '$1 data-doop-part="m1" data-doop-instance'),
-    ).childNodes[0] as Element
-    const screen: ComponentDef = {
-      ...first,
-      id: 'cscreen000',
-      name: 'Screen',
-      template: templateFromMain(
-        root,
-        contextOfDefs(() => [first]),
-      ),
-      props: [],
-      source: undefined,
-    }
+    const screen = screenOf(source)
     expect(screen.template).toContain('data-doop-part="m1"')
     const placed = expand('<doop-use component="cscreen000" id="placed"></doop-use>', [first, screen])
     expect(seen(placed)).toBe(seen(SCREEN))
@@ -211,6 +221,63 @@ describe.each([
     const drawn = upgrade(placed, [second, screen])
     expect(seen(drawn)).toBe(seen(SCREEN))
     expect(restingHtml(drawn, [second, screen])).toBe('<doop-use component="cscreen000" id="placed"></doop-use>')
+  })
+})
+
+describe('captures that went through a pull of the version before, which kept no roots', () => {
+  /** The component as that version's pull left it. */
+  const before = (def: ComponentDef): ComponentDef => {
+    const { capturedOver: _roots, ...source } = def.source!
+    return { ...def, source }
+  }
+  const MOVED = publication(
+    2,
+    '<section class="ui-chip v2" lang="en" data-doop-part="new"><i data-doop-part="newa">New sample</i></section>',
+    [enumProp('tone', ['quiet', 'loud']), enumProp('size', ['s', 'm'])],
+  )
+  const second = before(pulled(first, MOVED))
+  const third = pulled(second, { ...MOVED, rev: 3, template: MOVED.template.replace('v2', 'v3') })
+  const fourth = pulled(third, { ...NEXT[1]![1], rev: 4 })
+
+  it('have their root back at the next pull, with nothing taken for an edit', () => {
+    let drawn = expand(withIds(older), [second])
+    expect(drawn).toContain('Outer')
+    for (const def of [third, fourth]) {
+      drawn = upgrade(drawn, [def])
+      expect(seen(drawn)).toBe(seen(SCREEN))
+    }
+  })
+
+  it('pin nothing on a frame placing their screen', () => {
+    const screen = screenOf(older)
+    let drawn = expand('<doop-use component="cscreen000" id="placed"></doop-use>', [second, screen])
+    for (const def of [third, fourth]) {
+      drawn = upgrade(drawn, [def, screen])
+      expect(seen(drawn)).toBe(seen(SCREEN))
+      expect(restingHtml(drawn, [def, screen])).toBe('<doop-use component="cscreen000" id="placed"></doop-use>')
+    }
+  })
+
+  it('have their root back where that version drew the sample over them', () => {
+    const marker = escapeAttr(
+      JSON.stringify({ old: { captured: true, attrs: { class: 'ui-chip mine', title: 'Out' } } }),
+    )
+    const damaged = `<section class="ui-chip v2" lang="en" data-tone="quiet" data-size="s" data-doop-instance="cchip00000" data-doop-rev="2" data-doop-id="chip77" data-doop-props="{&quot;tone&quot;:&quot;quiet&quot;}" data-doop-overrides="${marker}"><i data-doop-part="newa">New sample</i></section>`
+    expect(seen(upgrade(damaged, [third]))).toBe(
+      '<button class="ui-chip mine" data-tone="quiet" title="Out" type="button"><i>New sample</i></button>',
+    )
+  })
+
+  it('stand on the roots kept when the component says no more how it renders', () => {
+    const plain = (def: ComponentDef): ComponentDef => ({ ...def, code: undefined })
+    const next = pulled(plain(first), { ...NEXT[0]![1], code: undefined })
+    expect(seen(expand(withIds(older), [next]))).toBe(seen(SCREEN))
+  })
+
+  it('leave a publication of the rules alone where it was', () => {
+    const restyled = pulled(first, { ...FIRST, rev: 2, css: '.ui-chip { color: red }' })
+    expect(restyled.renderRev).toBe(1)
+    expect(restyled.source).not.toHaveProperty('capturedOver')
   })
 })
 
@@ -223,6 +290,44 @@ describe('a captured instance somebody edits', () => {
     const edited = drawn().replace('type="button"', 'type="submit" lang="en"').replace('>Mine<', '>Yours<')
     const out = upgrade(upgrade(edited, [second]), [pulled(second, { ...FIRST, rev: 3 })])
     expect(seen(out)).toBe(seen(one.replace('type="button"', 'type="submit" lang="en"').replace('>Mine<', '>Yours<')))
+  })
+
+  it('has one place for its root, whichever key an override of it names', () => {
+    const use = (more: PartOverride) => {
+      const parts = { old: { captured: true, follows: ['tone'], tag: 'button', attrs: { title: 'Out' }, html: 'Mine' } }
+      const overrides = escapeAttr(JSON.stringify({ ...parts, new: more }))
+      return expand(`<doop-use component="cchip00000" id="chip55" tone="loud" overrides="${overrides}"></doop-use>`, [
+        second,
+      ])
+    }
+    const titled = use({ attrs: { title: 'A' }, style: { color: 'red' } })
+    expect(titled).toContain('title="A"')
+    const again = upgrade(titled.replace('title="A"', 'title="B"').replace('color: red', 'color: blue'), [second])
+    expect(again).toContain('title="B"')
+    expect(again).toContain('color: blue')
+    /* and it stays through a publication with another key */
+    expect(seen(upgrade(again, [pulled(second, { ...FIRST, rev: 3 })]))).toBe(seen(again))
+    expect(seen(use({ html: '<b>Set</b>' }))).toContain('<b>Set</b>')
+    expect(seen(use({ text: 'a < b' }))).toContain('a &lt; b')
+  })
+
+  it('keeps an attribute named like a prop the component gained since', () => {
+    const sized = upgrade(drawn().replace('type="button"', 'type="button" data-size="m"'), [second])
+    expect(sized).toContain('data-size="m"')
+    expect(upgrade(sized, [pulled(second, { ...FIRST, rev: 3 })])).toContain('data-size="m"')
+  })
+
+  it('follows its tone where the root is edited', () => {
+    const louder = upgrade(drawn().replace('data-tone="quiet"', 'data-tone="loud"'), [second])
+    expect(louder).toContain(
+      'data-doop-props="{&quot;disabled&quot;:&quot;false&quot;,&quot;tone&quot;:&quot;loud&quot;}"',
+    )
+    expect(louder).toContain('data-tone="loud"')
+  })
+
+  it.each([1, 'tone', [1], {}])('is drawn when its follows is no list of names: %j', (follows) => {
+    const overrides = escapeAttr(JSON.stringify({ old: { captured: true, follows, html: 'Mine' } }))
+    expect(expand(`<doop-use component="cchip00000" overrides="${overrides}"></doop-use>`, [first])).toContain('Mine')
   })
 
   it('still shows its tone prop on the root', () => {

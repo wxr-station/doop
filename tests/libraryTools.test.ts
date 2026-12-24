@@ -315,6 +315,28 @@ describe('workspace library tools', () => {
     ])
   })
 
+  it('keeps the roots older captures stand on when a component is copied, and when a copy is edited', async () => {
+    const [home, away, last] = ['Home', 'Away', 'Last'].map((name) => store.createCanvas(name, OWNER))
+    await card(home!.id)
+    const copy = { source_canvas_id: home!.id, component: 'Card' }
+    await call('import_component', { canvas_id: away!.id, ...copy })
+    expect(store.getComponents(away!.id)[0]!.source).not.toHaveProperty('capturedOver')
+
+    const edited = await call('update_component', {
+      canvas_id: away!.id,
+      component: 'Card',
+      html: '<section class="card"><h3>Title</h3></section>',
+    })
+    expect(edited.isError, edited.text).toBe(false)
+    const kept = store.getComponents(away!.id)[0]!
+    const tags = (roots: object) => Object.values(roots as Record<string, { tag: string }>).map((root) => root.tag)
+    expect(kept.source?.capturedOver?.since).toBe(kept.rev)
+    expect(new Set(tags(kept.source!.capturedOver!.roots))).toEqual(new Set(['article']))
+
+    await call('import_component', { canvas_id: last!.id, source_canvas_id: away!.id, component: 'Card' })
+    expect(store.getComponents(last!.id)[0]!.source?.capturedOver).toEqual({ ...kept.source!.capturedOver, since: 0 })
+  })
+
   it('refuses to update everywhere from a canvas that has not published', async () => {
     const workspace = createWorkspace('Team', OWNER)
     const plain = await workspaceCanvas('Landing', workspace.id)

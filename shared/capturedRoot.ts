@@ -15,15 +15,22 @@ import type { ComponentDef, InstanceOverrides, PartOverride } from './components
 type Parts = InstanceOverrides['parts']
 
 /** A template's root, as an older capture relies on it. */
-export interface CapturedOver {
+interface CapturedOver {
   tag: string
   attrs: Record<string, string>
   /** its enum props and their defaults, each shown as `data-<prop>` */
   enums: Record<string, string>
 }
 
+/** The roots a component keeps for its older captures, by part key, and the first revision drawn
+ *  with them: an instance marked with an earlier one was drawn on that revision's own root. */
+export interface KeptRoots {
+  since: number
+  roots: Record<string, CapturedOver>
+}
+
 /** What a revision of a component gives a captured root to stand on. */
-export type CapturedOn = Pick<ComponentDef, 'template' | 'props'> & Partial<Pick<ComponentDef, 'source'>>
+export type CapturedOn = Pick<ComponentDef, 'template' | 'props' | 'rev'> & Partial<Pick<ComponentDef, 'source'>>
 
 /** The key an instance's captured root is kept under, or undefined when it is not drawn as captured. */
 export function capturedKeyOf(parts: Parts): string | undefined {
@@ -46,41 +53,70 @@ function overOf(state: CapturedOn, readRoot: ReadRoot): [string | undefined, Cap
   return [root.key, { tag: root.tag, attrs: root.attrs, enums }]
 }
 
-/** The roots older captures of this component may have been drawn over, by part key, as an update
- *  is about to replace its markup: the newest kept state with each key. Kept once, from then on. */
-export function capturedOverFor(def: ComponentDef, readRoot: ReadRoot): Record<string, CapturedOver> {
+/** The roots older captures of this component may have been drawn over, as revision `since` is about
+ *  to replace its markup: the newest kept state with each key. Kept once, from then on. */
+export function keptRootsFor(def: ComponentDef, since: number, readRoot: ReadRoot): KeptRoots {
   if (def.source?.capturedOver) return def.source.capturedOver
-  const kept: Record<string, CapturedOver> = {}
+  const roots: Record<string, CapturedOver> = {}
   for (const state of [...def.history, def]) {
     const over = overOf(state, readRoot)
     if (!over) continue
-    if (over[0]) kept[over[0]] = over[1]
-    kept[ANY_KEY] = over[1]
+    if (over[0]) roots[over[0]] = over[1]
+    roots[ANY_KEY] = over[1]
   }
-  return kept
+  return { since, roots }
 }
 
 /** The root an older capture under `key` was drawn over. */
 function drawnOver(key: string, on: CapturedOn, readRoot: ReadRoot): CapturedOver | undefined {
   const kept = on.source?.capturedOver
-  if (kept) return kept[key] ?? kept[ANY_KEY]
-  /* not updated since roots are kept. Never read from `history`: it is in memory only at times, and
+  if (kept && kept.since <= on.rev) return kept.roots[key] ?? kept.roots[ANY_KEY]
+  /* drawn before roots were kept. Never read from `history`: it is in memory only at times, and
      a stored reference must render the same whenever it is read */
   return overOf(on, readRoot)?.[1]
 }
 
-/** The enum props whose `data-<prop>` a captured root shows: part of the capture, so the instance
- *  keeps their values when the component no longer has the prop, or the value. */
-export function capturedProps(parts: Parts, on: CapturedOn, readRoot: ReadRoot): string[] {
-  const key = capturedKeyOf(parts)
-  if (key === undefined) return []
-  return parts?.[key]?.follows ?? Object.keys(drawnOver(key, on, readRoot)?.enums ?? {})
+/** `follows` of a capture, or undefined on an older one (and on one written wrong). */
+function followsOf(part: PartOverride | undefined): string[] | undefined {
+  const follows: unknown = part?.follows
+  return Array.isArray(follows) && follows.every((name) => typeof name === 'string') ? follows : undefined
+}
+
+/** The enum props whose `data-<prop>` on a captured root shows the instance's prop. Any other is an
+ *  attribute of the root like the rest. */
+export function followedProps(key: string, parts: Parts, on: CapturedOn, readRoot: ReadRoot): Set<string> {
+  const part = parts?.[key]
+  const follows = followsOf(part) ?? Object.keys(drawnOver(key, on, readRoot)?.enums ?? {})
+  return new Set(follows.filter((name) => !Object.hasOwn(part?.attrs ?? {}, `data-${name}`)))
+}
+
+const asHtml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
+/** Overrides with one made under the template's own root key (what `get_component` shows, and a
+ *  `<doop-use>`'s own attributes) put into the captured root it is about, over what that says: the
+ *  root has one place for edits, which the component's next key does not move. */
+export function withOneRoot(overrides: InstanceOverrides, rootKey: string | undefined): InstanceOverrides {
+  const key = capturedKeyOf(overrides.parts)
+  const own = rootKey === undefined || rootKey === key ? undefined : overrides.parts?.[rootKey]
+  if (key === undefined || !own) return overrides
+  const { [rootKey!]: _own, ...parts } = overrides.parts!
+  const { style: before, ...captured } = parts[key]!
+  const html = own.html ?? own.slot ?? (own.text === undefined ? undefined : asHtml(own.text))
+  /* a style attribute written whole replaces the declarations set before it */
+  const style = { ...(Object.hasOwn(own.attrs ?? {}, 'style') ? {} : before), ...own.style }
+  parts[key] = {
+    ...captured,
+    ...(own.attrs ? { attrs: { ...captured.attrs, ...own.attrs } } : {}),
+    ...(Object.keys(style).length ? { style } : {}),
+    ...(own.tag === undefined ? {} : { tag: own.tag }),
+    ...(html === undefined ? {} : { html }),
+  }
+  return { ...overrides, parts }
 }
 
 /**
  * The override that makes the root of `on`'s template the captured one: the capture's tag and
- * attributes, and nothing else the template's root has. `own` is an override made since under the
- * template's own root key, applied over it.
+ * attributes, and nothing else the template's root has.
  */
 export function capturedRoot(
   key: string,
@@ -101,7 +137,7 @@ export function capturedRoot(
     defaults[prop.name] = prop.default ?? ''
   }
   let tag = part.tag
-  let follows = part.follows
+  let follows = followsOf(part)
   if (!follows) {
     const over = drawnOver(key, on, readRoot)
     tag ??= over?.tag
@@ -114,13 +150,5 @@ export function capturedRoot(
     if (value) attrs[`data-${name}`] = value
   }
   Object.assign(attrs, part.attrs)
-  const whole: PartOverride = { ...part, attrs, ...(tag ? { tag } : {}) }
-  const own = root?.key && root.key !== key ? parts[root.key] : undefined
-  if (!own) return whole
-  return {
-    ...whole,
-    attrs: { ...attrs, ...own.attrs },
-    ...(own.style ? { style: { ...whole.style, ...own.style } } : {}),
-    ...(own.tag ? { tag: own.tag } : {}),
-  }
+  return { ...part, attrs, ...(tag ? { tag } : {}) }
 }

@@ -10,7 +10,7 @@
  */
 
 import { sameMarkup } from './attrAngles.ts'
-import type { CapturedOver } from './capturedRoot.ts'
+import type { KeptRoots } from './capturedRoot.ts'
 import { DOOP_ATTR_PREFIX } from './doopAttrs.ts'
 
 export const USE_TAG = 'doop-use'
@@ -132,9 +132,9 @@ export interface ComponentDef {
     componentId: string
     rev: number
     library?: true
-    /** the roots instances drawn as captured before `PartOverride.follows` stand on, by part key
-     *  (shared/capturedRoot.ts): kept at the first update of the component, and from then on */
-    capturedOver?: Record<string, CapturedOver>
+    /** the roots instances drawn as captured before `PartOverride.follows` stand on
+     *  (shared/capturedRoot.ts): kept from the first revision that changes what it renders */
+    capturedOver?: KeptRoots
   }
   /** Identifies an independent copy for subsequent Community selections. Never followed for updates. */
   communityOrigin?: { canvasId: string; componentId: string }
@@ -226,6 +226,12 @@ export function rendersSame(
  *  actor's: actors/actorWriteStore.ts), the one place every save passes, since a revision is opened before its content is known (`bumpRevision`,
  *  then the main's write). The definition is the caller's own fresh object. */
 export function markRenderRev(def: ComponentDef, replaced: ComponentDef | undefined) {
+  /* the roots kept for older captures (`bumpRevision`) change what those draw, so they start with a
+     revision that instances are marked with */
+  if (def.source?.capturedOver && replaced && !replaced.source?.capturedOver && rendersSame(replaced, def)) {
+    const { capturedOver: _roots, ...source } = def.source
+    def.source = source
+  }
   const carried = replaced ? (rendersSame(replaced, def) ? renderRevOf(replaced) : def.rev) : renderRevOf(def)
   if (carried < def.rev) def.renderRev = carried
   else delete def.renderRev

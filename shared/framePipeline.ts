@@ -17,6 +17,7 @@ import {
   templateFromMain,
   usedComponentIds,
   type EngineContext,
+  keptRoots,
 } from './componentEngine.ts'
 import {
   MAX_COMPONENT_HISTORY,
@@ -153,7 +154,10 @@ export function bumpRevision(def: ComponentDef, by: string, now = Date.now()): C
       savedBy: def.updatedBy,
     },
   ].slice(-MAX_COMPONENT_HISTORY)
-  return { ...def, history, rev: def.rev + 1, updatedAt: now, updatedBy: by }
+  const rev = def.rev + 1
+  /* only a component that follows another canvas is ever drawn as captured */
+  const source = def.source && { source: { ...def.source, capturedOver: keptRoots(def, rev) } }
+  return { ...def, ...source, history, rev, updatedAt: now, updatedBy: by }
 }
 
 /* Revisions update_component has opened and whose main is still to be written. That write is
