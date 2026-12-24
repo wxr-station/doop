@@ -1192,7 +1192,8 @@ function NodeRow({
      override the instance keeps, still linked) */
   const main = node.component === 'main' ? component : undefined
   /* a name inherited from the main is not the instance's own */
-  const rootKey = useMemo(() => (component ? rootPartKey(component) : undefined), [component])
+  const mainRootKey = useMemo(() => (component ? rootPartKey(component) : undefined), [component])
+  const rootKey = node.capturedRoot ?? mainRootKey
   const ownName = node.component === 'instance' && !!rootKey && !!node.namedParts?.includes(rootKey)
   const { label, startRename } = useItemRename(
     standalone ? frame.name : ownName ? node.label : (componentName ?? node.label),

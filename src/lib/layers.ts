@@ -1,4 +1,5 @@
-import type { WireComponentDef } from '../../shared/components'
+import { capturedKeyOf } from '../../shared/capturedRoot'
+import type { InstanceOverrides, WireComponentDef } from '../../shared/components'
 import { newElementId } from '../../shared/elementId'
 import { holdsPlaced } from './groupLayout'
 import { DOOP_ATTR } from '../../shared/doopAttrs'
@@ -36,6 +37,8 @@ export interface LayerNode {
   /** on an instance root: the part keys its saved overrides name, which tells
    *  its own name from one inherited from its main */
   namedParts?: string[]
+  /** on an instance drawn as captured: the part key its root's overrides sit under */
+  capturedRoot?: string
   children: LayerNode[]
 }
 
@@ -162,23 +165,24 @@ function toNode(el: Element, internal: boolean): LayerNode {
   if (internal) node.internal = true
   const name = el.getAttribute(DOOP_ATTR.name)?.trim()
   if (!name) return node
-  const namedParts = nameOverrides(el)
-  return { ...node, label: name, detail: '', named: true, ...(namedParts.length ? { namedParts } : {}) }
+  return { ...node, label: name, detail: '', named: true, ...nameOverrides(el) }
 }
 
 /** The part keys an instance root's saved overrides give a name to. A name its
  *  main carries is rendered onto every instance too, so the attribute alone
  *  cannot tell an instance's own name from an inherited one. */
-function nameOverrides(el: Element): string[] {
-  if (!el.hasAttribute(DOOP_ATTR.instance)) return []
+function nameOverrides(el: Element): Pick<LayerNode, 'namedParts' | 'capturedRoot'> {
+  if (!el.hasAttribute(DOOP_ATTR.instance)) return {}
   try {
     const parts: unknown = JSON.parse(el.getAttribute(DOOP_ATTR.overrides) ?? '{}')
-    if (!parts || typeof parts !== 'object') return []
-    return Object.entries(parts as Record<string, { attrs?: Record<string, unknown> } | null>)
+    if (!parts || typeof parts !== 'object') return {}
+    const namedParts = Object.entries(parts as Record<string, { attrs?: Record<string, unknown> } | null>)
       .filter(([, part]) => typeof part?.attrs?.[DOOP_ATTR.name] === 'string')
       .map(([key]) => key)
+    const capturedRoot = capturedKeyOf(parts as InstanceOverrides['parts'])
+    return { ...(namedParts.length ? { namedParts } : {}), ...(capturedRoot ? { capturedRoot } : {}) }
   } catch {
-    return []
+    return {}
   }
 }
 
@@ -1266,7 +1270,8 @@ export function replaceElementsWith(
 
 /** The part key of a component's root. Its instances' overrides of the root sit
  *  under it, even on a nested instance, whose own part attribute names its
- *  place in the outer component instead. */
+ *  place in the outer component instead. One drawn as captured has its own key
+ *  (`LayerNode.capturedRoot`). */
 export function rootPartKey(def: WireComponentDef): string | undefined {
   const holder = document.createElement('template')
   holder.innerHTML = def.template

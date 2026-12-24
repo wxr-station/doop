@@ -47,7 +47,7 @@ describe('an instance’s own layer name', () => {
 
   const ownName = (node: LayerNode, defs: ReturnType<typeof store.getComponents>) => {
     const def = defs.find((candidate) => candidate.id === node.componentId)!
-    const key = rootPartKey(def)
+    const key = node.capturedRoot ?? rootPartKey(def)
     return !!key && !!node.namedParts?.includes(key)
   }
 
@@ -83,6 +83,22 @@ describe('an instance’s own layer name', () => {
     const after = store.getFrame(page.id)!.html
     const named = walk(buildLayerTree(after)).find((node) => node.componentId === button.id)!
     expect(named.label).toBe('Mine')
+    expect(ownName(named, store.getComponents(canvasId))).toBe(true)
+  })
+
+  it('is found on an instance drawn as captured, whose root has a key of its own', () => {
+    const button = component('Button', (id) => `<button class="btn" ${DOOP_ATTR.component}="${id}">Buy</button>`)
+    const parts = {
+      old: { captured: true, follows: [], props: [], tag: 'button', attrs: { class: 'btn' }, html: 'Mine' },
+    }
+    const use = `<doop-use component="${button.id}" overrides="${JSON.stringify(parts).replaceAll('"', '&quot;')}"></doop-use>`
+    const page = actions.createFrame(canvasId, { name: 'Page', html: '' }, actor)!
+    actions.updateFrame(page.id, { html: doc(use) }, actor)
+    const before = store.getFrame(page.id)!.html
+    actions.updateFrame(page.id, { html: before.replace('class="btn"', 'class="btn" data-doop-name="Save"') }, actor)
+
+    const named = walk(buildLayerTree(store.getFrame(page.id)!.html)).find((node) => node.componentId === button.id)!
+    expect(named.label).toBe('Save')
     expect(ownName(named, store.getComponents(canvasId))).toBe(true)
   })
 })
