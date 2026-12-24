@@ -192,6 +192,8 @@ page: [INDEX.md](INDEX.md).
   bound inside it, a library component the canvas cannot take up) stays as captured markup, and each component's
   result lists both under `library`. Tests:
   `capturedParts.browser.test.ts`, `storybookKit.fast.test.ts`, `storybookCapture.browser.test.ts` (fixture `tests/fixtures/iframe.html`),
-  `libraryParts.fast.test.ts`, `storybookLibraryParts.server.test.ts`,
+  `libraryParts.fast.test.ts`, `storybookLibraryParts.server.test.ts`, `capturedRoot.fast.test.ts` and
+  `capturedLibraryPull.server.test.ts` (a captured part keeps its root and content through library updates,
+  `shared/capturedRoot.ts`),
   `storybookImport.test.ts`, `storybookImport.server.test.ts`, `storybookCli.server.test.ts`, and the opt-in
   `storybookLive.server.test.ts` (`STORYBOOK_LIVE_URL`).

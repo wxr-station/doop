@@ -10,6 +10,7 @@
  */
 
 import { sameMarkup } from './attrAngles.ts'
+import type { CapturedOver } from './capturedRoot.ts'
 import { DOOP_ATTR_PREFIX } from './doopAttrs.ts'
 
 export const USE_TAG = 'doop-use'
@@ -126,7 +127,15 @@ export interface ComponentDef {
   /** imported from a library canvas: pulled on request, never pushed. `library`
    *  marks a link to a workspace library's published snapshot: such a component
    *  has no main here, and is changed on its library canvas. */
-  source?: { canvasId: string; componentId: string; rev: number; library?: true }
+  source?: {
+    canvasId: string
+    componentId: string
+    rev: number
+    library?: true
+    /** the roots instances drawn as captured before `PartOverride.follows` stand on, by part key
+     *  (shared/capturedRoot.ts): kept at the first update of the component, and from then on */
+    capturedOver?: Record<string, CapturedOver>
+  }
   /** Identifies an independent copy for subsequent Community selections. Never followed for updates. */
   communityOrigin?: { canvasId: string; componentId: string }
   /** recent earlier states, newest last: rollback and three-way merge of stale saves */
@@ -302,8 +311,12 @@ export interface PartOverride {
    * Older use records replace the entire child assignment. */
   inheritProps?: true
   /** on an instance's root: it is drawn as captured markup (an app's screen, shared/libraryParts.ts),
-   *  so an enum prop's `data-<prop>` that `attrs` sets or removes stands as `attrs` says */
+   *  so it is the root whatever key it is under, and an enum prop's `data-<prop>` that `attrs` sets
+   *  or removes stands as `attrs` says (shared/capturedRoot.ts) */
   captured?: true
+  /** with `captured`: the override holds the whole captured root, but for the `data-<prop>` of
+   *  these enum props, which show the instance's props. Absent on an older capture. */
+  follows?: string[]
   /** a nested instance shown as another component than the template's (Figma's instance swap):
    *  that component's id. `use` is then that component's state. */
   swap?: string

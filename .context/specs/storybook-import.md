@@ -154,6 +154,13 @@ not flat markup, so "Go to main component" opens the library and a comment on on
   (`data-doop-overrides`) keeps its captured root but not its children, which are the DOM below it and are
   read back from there: a screen whose parts are all instances, nested, is not held again in every
   ancestor's marker.
+- **Kept through every publication** (`shared/capturedRoot.ts`). The library's next template can have another
+  root: another tag, part key or attributes. The captured root is found by its `captured` mark, never by the
+  part key it was made under, and says all of itself: its tag, every attribute, and in `follows` the enum props
+  whose `data-<prop>` the engine writes from the instance's props. The template's root gives it nothing else.
+  A capture without `follows` is an older one, which left out what its template's root had too: the first
+  update of the component keeps the roots it had until then (`ComponentDef.source.capturedOver`, by part key),
+  and such captures stand on those. No stored frame is rewritten for it.
 - **A capture, not a live instance.** Its look is its overrides, so changing a prop in Doop or a newer
   publication of the library does not restyle it; resetting its overrides gives the library's own
   rendering (the screen's rules for the library's classes, as the app loaded them, still reach it there:

@@ -16,7 +16,8 @@ import { markerNamesIt, type RenderedConvention } from './renderedConvention.ts'
  * rewrote the library's classes into prop rules, and the app may add classes, styles and children
  * of its own (a chart drawn from data). So the instance keeps what was captured as its overrides:
  * the root's tag and attributes, and its children whole. It renders the captured element exactly,
- * so the screen stays pixel-identical, while it is still an instance of the library component:
+ * so the screen stays pixel-identical, and keeps rendering it when the library publishes another
+ * template (shared/capturedRoot.ts), while it is still an instance of the library component:
  * its props are set, "Go to main component" opens the library, and comments know where it comes
  * from. It is a capture, though: its look is the overrides, so changing a prop in Doop, or a newer
  * publication of the library, does not restyle it (resetting its overrides gives the library's
@@ -214,18 +215,22 @@ function instanceOf(el: Element, part: LibraryPart, children: string): { markup:
     if (value !== undefined) props[prop.name] = value
   }
   /* the root as captured: its attributes over the template's, the template's others taken off.
-     An enum prop's data-<prop> is the engine's to write while it says what was captured; where it
-     does not (`data-full=""`, or none at all, read by a `[data-full]` rule) the captured one stands,
-     which the root override's `captured` lets it (shared/componentEngine.ts `markRoot`) */
+     An enum prop's data-<prop> is the engine's to write (`follows`) while the instance's prop says
+     what was captured; where it does not (`data-full=""`, or none at all, read by a `[data-full]`
+     rule) the captured one stands. All of the root is said here, what the template has too: the
+     template's next revision may not (shared/capturedRoot.ts) */
   const attrs: Record<string, string | null> = {}
   for (const prop of part.props) if (prop.type === 'enum') attrs[`data-${prop.name}`] = null
   for (const attr of el.attrs) attrs[attr.name] = attr.value
   const stamped = new Set<string>()
+  const follows: string[] = []
   for (const prop of part.props) {
     const name = `data-${prop.name}`
     if (prop.type !== 'enum') continue
     stamped.add(name)
-    if (attrs[name] === (props[prop.name] ?? prop.default)) delete attrs[name]
+    if (props[prop.name] === undefined || attrs[name] !== props[prop.name]) continue
+    delete attrs[name]
+    follows.push(prop.name)
   }
   for (const attr of root.attrs)
     if (!attr.name.startsWith(DOOP_ATTR_PREFIX) && !stamped.has(attr.name) && !(attr.name in attrs))
@@ -234,7 +239,8 @@ function instanceOf(el: Element, part: LibraryPart, children: string): { markup:
     attrs,
     html: children,
     captured: true,
-    ...(el.tagName !== root.tagName ? { tag: el.tagName } : {}),
+    follows,
+    tag: el.tagName,
   }
   let tag = `<${USE_TAG} component="${escapeAttr(part.id)}"`
   for (const [name, value] of Object.entries(props).sort(([a], [b]) => a.localeCompare(b)))

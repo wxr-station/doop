@@ -11,7 +11,7 @@ import {
   type CommandIds,
   type ComponentCommandStore,
 } from './componentCommands.ts'
-import { parseTemplateRoot, setAttr } from './componentEngine.ts'
+import { keptCapturedOver, parseTemplateRoot, setAttr } from './componentEngine.ts'
 import {
   MAX_COMPONENTS,
   MAX_COMPONENT_NAME,
@@ -154,11 +154,28 @@ function relinked(def: ComponentDef, snapshot: LibraryComponent, by: string, now
     head: snapshot.head,
     props: snapshot.props,
     slots: snapshot.slots,
-    source: { canvasId: snapshot.canvasId, componentId: snapshot.id, rev: snapshot.rev, library: true },
+    source: {
+      ...keptRoots(def, snapshot),
+      canvasId: snapshot.canvasId,
+      componentId: snapshot.id,
+      rev: snapshot.rev,
+      library: true,
+    },
   }
   if (snapshot.code) next.code = snapshot.code
   else delete next.code
   return next
+}
+
+/** What a followed component keeps for its instances captured before a capture held its whole
+ *  root (shared/capturedRoot.ts). */
+function keptRoots(
+  def: ComponentDef,
+  next: Pick<ComponentDef, 'code'>,
+): Pick<NonNullable<ComponentDef['source']>, 'capturedOver'> {
+  /* only a component that says how it shows in a page is ever drawn as captured */
+  if (!def.source?.capturedOver && !def.code?.rendered && !next.code?.rendered) return {}
+  return { capturedOver: keptCapturedOver(def) }
 }
 
 /** `adoptionOf` for a command, whose refusal is a `ComponentError`. */
@@ -644,6 +661,8 @@ function importDependencies(
 
 /** A copied component takes its origin's design, as an update of its main here. */
 function pullCopy(store: ComponentCommandStore, local: ComponentDef, origin: ComponentDef, source: CopySource) {
+  const roots = keptRoots(local, origin)
+  if (local.source && roots.capturedOver) store.saveComponent({ ...local, source: { ...local.source, ...roots } })
   store.unit(() =>
     updateComponentIn(store, local.id, {
       html: origin.template,
@@ -654,7 +673,10 @@ function pullCopy(store: ComponentCommandStore, local: ComponentDef, origin: Com
     }),
   )
   const saved = requireComponent(store, local.id)
-  store.saveComponent({ ...saved, source: { canvasId: source.canvasId, componentId: origin.id, rev: origin.rev } })
+  store.saveComponent({
+    ...saved,
+    source: { ...roots, canvasId: source.canvasId, componentId: origin.id, rev: origin.rev },
+  })
 }
 
 /** Copy a component from another canvas (`ref` an active one there), refused whole when an id
