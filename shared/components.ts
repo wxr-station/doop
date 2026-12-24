@@ -10,6 +10,7 @@
  */
 
 import { sameMarkup } from './attrAngles.ts'
+import type { KeptRoots } from './capturedRoot.ts'
 import { DOOP_ATTR_PREFIX } from './doopAttrs.ts'
 
 export const USE_TAG = 'doop-use'
@@ -126,7 +127,15 @@ export interface ComponentDef {
   /** imported from a library canvas: pulled on request, never pushed. `library`
    *  marks a link to a workspace library's published snapshot: such a component
    *  has no main here, and is changed on its library canvas. */
-  source?: { canvasId: string; componentId: string; rev: number; library?: true }
+  source?: {
+    canvasId: string
+    componentId: string
+    rev: number
+    library?: true
+    /** the roots instances drawn as captured before `PartOverride.follows` stand on
+     *  (shared/capturedRoot.ts): kept from the first revision that changes what it renders */
+    capturedOver?: KeptRoots
+  }
   /** Identifies an independent copy for subsequent Community selections. Never followed for updates. */
   communityOrigin?: { canvasId: string; componentId: string }
   /** recent earlier states, newest last: rollback and three-way merge of stale saves */
@@ -217,6 +226,12 @@ export function rendersSame(
  *  actor's: actors/actorWriteStore.ts), the one place every save passes, since a revision is opened before its content is known (`bumpRevision`,
  *  then the main's write). The definition is the caller's own fresh object. */
 export function markRenderRev(def: ComponentDef, replaced: ComponentDef | undefined) {
+  /* the roots kept for older captures (`bumpRevision`) change what those draw, so they start with a
+     revision that instances are marked with */
+  if (def.source?.capturedOver && replaced && !replaced.source?.capturedOver && rendersSame(replaced, def)) {
+    const { capturedOver: _roots, ...source } = def.source
+    def.source = source
+  }
   const carried = replaced ? (rendersSame(replaced, def) ? renderRevOf(replaced) : def.rev) : renderRevOf(def)
   if (carried < def.rev) def.renderRev = carried
   else delete def.renderRev
@@ -302,8 +317,14 @@ export interface PartOverride {
    * Older use records replace the entire child assignment. */
   inheritProps?: true
   /** on an instance's root: it is drawn as captured markup (an app's screen, shared/libraryParts.ts),
-   *  so an enum prop's `data-<prop>` that `attrs` sets or removes stands as `attrs` says */
+   *  so it is the root whatever key it is under, and is drawn from this alone (shared/capturedRoot.ts) */
   captured?: true
+  /** with `captured`: the override holds the whole captured root, but for the `data-<prop>` of
+   *  these enum props, which show the instance's props. Absent on an older capture. */
+  follows?: string[]
+  /** with `follows`: the names of the props the instance has as part of the capture, which its
+   *  component may drop */
+  props?: string[]
   /** a nested instance shown as another component than the template's (Figma's instance swap):
    *  that component's id. `use` is then that component's state. */
   swap?: string

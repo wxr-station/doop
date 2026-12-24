@@ -37,8 +37,21 @@ import {
   type InstanceOverrides,
   type PartOverride,
 } from './components.ts'
+import {
+  capturedKeyOf,
+  followedProps,
+  keptRootsFor,
+  capturedAttribute,
+  capturedRoot,
+  isWholeRecord,
+  namesCapturedRoot,
+  withOneRecord,
+  withRootEdit,
+  type KeptRoots,
+  type ReadRoot,
+} from './capturedRoot.ts'
 import { isElementId, newElementId, randomId, randomBytes } from './elementId.ts'
-import { DOOP_ATTR } from './doopAttrs.ts'
+import { DOOP_ATTR, DOOP_ATTR_PREFIX } from './doopAttrs.ts'
 
 /* Every parse the engine makes goes through these two. The server puts its work budget in
    front of them (server/componentEngine.ts, server/workBudget.ts) and a canvas actor its own
@@ -98,7 +111,8 @@ type ChildNode = Tree.ChildNode
 type ParentNode = Tree.ParentNode
 
 /** `rev` with `renderRev`: the revision its instances are marked with (`renderRevOf`). */
-export type Revision = Pick<ComponentDef, 'id' | 'name' | 'template' | 'props' | 'rev' | 'renderRev'>
+export type Revision = Pick<ComponentDef, 'id' | 'name' | 'template' | 'props' | 'rev' | 'renderRev'> &
+  Partial<Pick<ComponentDef, 'source'>>
 
 export interface EngineContext {
   /** a component by id or name */
@@ -127,7 +141,9 @@ export function contextOfDefs(defs: () => readonly ComponentDef[]): EngineContex
       const def = defs().find((candidate) => candidate.id === id)
       const state = def && stateAtRev(def, rev)
       if (!def || !state) return undefined
-      return state === def ? def : { id, name: def.name, ...state }
+      if (state === def) return def
+      /* what a root captured over an earlier state stands on (shared/capturedRoot.ts) */
+      return { id, name: def.name, ...state, ...(def.source ? { source: def.source } : {}) }
     },
     issues: [],
   }
@@ -304,6 +320,23 @@ function templateRootShared(template: string): Element | undefined {
   return keptTemplate(template).root
 }
 
+/** A template's root as `shared/capturedRoot.ts` reads one. */
+const readRoot: ReadRoot = (template) => {
+  const root = templateRootShared(template)
+  if (!root) return undefined
+  const attrs = root.attrs.filter((attr) => !attr.name.startsWith(DOOP_ATTR_PREFIX))
+  return {
+    key: attrOf(root, DOOP_ATTR.part),
+    tag: root.tagName,
+    attrs: Object.fromEntries(attrs.map((attr) => [attr.name, attr.value])),
+  }
+}
+
+/** What a component about to become revision `since` keeps for its older captured instances. */
+export function keptRoots(def: ComponentDef, since: number): KeptRoots {
+  return keptRootsFor(def, since, readRoot)
+}
+
 /* where a table part can stand: the HTML parser drops a <td> anywhere but in a row */
 const TABLE_PARENT: Record<string, string> = {
   td: 'tr',
@@ -439,6 +472,9 @@ interface RenderOptions {
   depth?: number
   /** diff base: nested instances stay stubs and slots stay empty, each read from the DOM on its own */
   shallow?: boolean
+  /** diff base of an older capture this version has not drawn: rendered as the version before did,
+   *  which took the captured part for an override like any other */
+  asBefore?: boolean
   /** the instance being rendered: what a nested instance's id is derived from */
   ownerId?: string
   /** the nested instances of `ownerId` with no part key met so far, in template order: where
@@ -620,17 +656,20 @@ function markRoot(
   instanceId: string,
   overrides: InstanceOverrides,
   rootPart: PartOverride | undefined,
+  /** the key of the captured record the root was drawn from */
+  drawn?: string,
 ) {
   setAttr(root, DOOP_ATTR.instance, def.id)
   /* where its markup last changed: a revision of the component's rules alone leaves it */
   setAttr(root, DOOP_ATTR.rev, String(renderRevOf(def)))
   setAttr(root, DOOP_ATTR.id, instanceId)
-  for (const prop of def.props) {
+  const record = drawn === undefined ? undefined : overrides.parts?.[drawn]
+  setAttr(root, DOOP_ATTR.capture, record && !isWholeRecord(record) ? '' : null)
+  for (const prop of record ? [] : def.props) {
     if (prop.type !== 'enum') continue
-    /* an instance drawn as captured markup (shared/libraryParts.ts) keeps the root's data-<prop> as
-       the app wrote it, set or absent, for page CSS that reads it (`[data-full]` on a boolean). Only
-       there: a missing data-<prop> read back from any other instance (`diffAttrs`) is stamped again */
-    if (rootPart?.captured && rootPart.attrs && Object.hasOwn(rootPart.attrs, `data-${prop.name}`)) continue
+    /* only on a capture rendered as before (`asBefore`), which kept the root's data-<prop> as the app
+       wrote it. A missing one read back from any other instance (`diffAttrs`) is stamped again */
+    if (rootPart?.captured && Object.hasOwn(rootPart.attrs ?? {}, `data-${prop.name}`)) continue
     const value = propValue(def, overrides, prop.name)
     if (value !== undefined) setAttr(root, `data-${prop.name}`, value)
   }
@@ -700,12 +739,36 @@ export function renderInstance(
     ownerId: id,
     keyless: { count: 0 },
   }
-  const state = foldNestedParts(overrides, revision, options.ctx)
   const key = attrOf(root, DOOP_ATTR.part)
-  const rootPart = key ? state.parts?.[key] : undefined
-  renderPart(root, revision, state, rootPart, inner)
-  markRoot(root, revision, id, state, rootPart)
+  const folded = foldNestedParts(overrides, revision, options.ctx)
+  const captured = options.asBefore ? undefined : capturedKeyOf(folded.parts)
+  if (captured !== undefined) {
+    const state = withOneRecord(folded, revision, readRoot)
+    renderCaptured(root, revision, state, capturedRoot(captured, state, revision, readRoot), inner)
+    markRoot(root, revision, id, state, undefined, captured)
+    return root
+  }
+  const rootPart = key ? folded.parts?.[key] : undefined
+  renderPart(root, revision, folded, rootPart, { ...inner, asBefore: false })
+  markRoot(root, revision, id, folded, rootPart)
   return root
+}
+
+/** Draws a captured root on the template's: of that, only its part key stays, and its children
+ *  where the capture names no content of its own. */
+function renderCaptured(
+  root: Element,
+  revision: Revision,
+  state: InstanceOverrides,
+  capture: PartOverride,
+  options: RenderOptions,
+) {
+  root.attrs = root.attrs.filter((attr) => attr.name === DOOP_ATTR.part)
+  applyPartOverride(root, capture)
+  if (capture.html !== undefined)
+    setChildrenFromHtml(root, options.shallow ? capture.html : expandOverride(capture.html, options.ctx, options.depth))
+  else if (options.shallow) root.childNodes = []
+  else renderNode(root, revision, state, options)
 }
 
 /* ------------------------------------------------------------------ */
@@ -756,7 +819,8 @@ function foldNestedParts(overrides: InstanceOverrides, revision: Revision, ctx: 
     if (!target?.rootKey) continue
     const { attrs, style, tag, ...rest } = part
     const base = part.use ?? (part.swap ? {} : overridesFromUseAttrs(info.el, target.def, ctx))
-    const root = base.parts?.[target.rootKey] ?? {}
+    const { rootKey } = target
+    const root = base.parts?.[rootKey] ?? {}
     const merged: PartOverride = {
       ...root,
       ...(attrs ? { attrs: { ...root.attrs, ...attrs } } : {}),
@@ -764,7 +828,13 @@ function foldNestedParts(overrides: InstanceOverrides, revision: Revision, ctx: 
       ...(tag !== undefined ? { tag } : {}),
     }
     parts ??= { ...overrides.parts }
-    parts[key] = { ...rest, use: { ...base, parts: { ...base.parts, [target.rootKey]: merged } } }
+    parts[key] = {
+      ...rest,
+      use:
+        capturedKeyOf(base.parts) === undefined
+          ? { ...base, parts: { ...base.parts, [rootKey]: merged } }
+          : withRootEdit(base, { attrs, style, tag }, target.def, readRoot),
+    }
   }
   return parts ? { ...overrides, parts } : overrides
 }
@@ -915,10 +985,12 @@ export function readInstance(el: Element, def: Revision | undefined, ctx: Engine
      the marker (`persistedParts`), and nothing below is one of the template's parts. Read back from
      the DOM whether or not the component is found (an older marker's copy is not trusted over it), so
      it is never written back without them or with stale ones */
-  const capturedAt = Object.entries(state.overrides.parts ?? {}).find(([, part]) => part?.captured)
-  if (capturedAt) {
-    const [key, part] = capturedAt
-    const parts = { ...state.overrides.parts, [key]: { ...part, html: compactChildren(el, ctx) } }
+  const key = capturedKeyOf(state.overrides.parts)
+  if (key !== undefined) {
+    const parts = {
+      ...state.overrides.parts,
+      [key]: { ...state.overrides.parts![key], html: compactChildren(el, ctx) },
+    }
     return { ...state, overrides: clean({ ...state.overrides, parts }) }
   }
   if (!def) return state
@@ -989,6 +1061,7 @@ const INTERNAL_ATTRS = new Set<string>([
   DOOP_ATTR.props,
   DOOP_ATTR.inherited,
   DOOP_ATTR.overrides,
+  DOOP_ATTR.capture,
   DOOP_ATTR.part,
 ])
 
@@ -1020,6 +1093,8 @@ function diffAttrs(
   isRoot: boolean,
   state: InstanceOverrides,
   into: PartOverride,
+  /** on a captured root: the props its data-<prop> show. Any other attribute is the root's own */
+  followed?: ReadonlySet<string>,
 ) {
   const names = new Set([...base.attrs, ...incoming.attrs].map((attr) => attr.name))
   for (const name of names) {
@@ -1028,11 +1103,11 @@ function diffAttrs(
     const before = attrOf(base, name)
     const after = attrOf(incoming, name)
     if (before === after) continue
-    const enumProp =
-      isRoot && name.startsWith('data-')
-        ? def.props.find((prop) => prop.type === 'enum' && `data-${prop.name}` === name)
-        : undefined
-    if (enumProp && after !== undefined) (state.props ??= {})[enumProp.name] = after
+    const shown = isRoot && name.startsWith('data-') ? name.slice('data-'.length) : ''
+    const isProp = followed
+      ? followed.has(shown)
+      : def.props.some((prop) => prop.type === 'enum' && prop.name === shown)
+    if (isProp && after !== undefined) (state.props ??= {})[shown] = after
     else if (info?.attrProps.has(name) && after !== undefined) (state.props ??= {})[info.attrProps.get(name)!] = after
     else (into.attrs ??= {})[name] = after ?? null
   }
@@ -1199,28 +1274,57 @@ function nestedAssignment(
 function isTemplateUse(use: Element, nested: InstanceState, ctx: EngineContext): boolean {
   const def = ctx.find(nested.componentId)
   const defaults = def ? overridesFromUseAttrs(use, def, ctx) : {}
+  /* a capture read at its own revision, in the form this one gives it */
+  const own = def ? withOneRecord(nested.overrides, def, readRoot) : nested.overrides
   const written = stableJson(defaults)
-  const read = stableJson(nested.overrides)
+  const read = stableJson(own)
   if (written === read) return true
   /* the template may keep a slot's markup as an older serializer wrote it, while the instance's
      is read from its elements now (shared/attrAngles.ts): the same content is no override */
-  return stableJson(comparableOverrides(defaults)) === stableJson(comparableOverrides(nested.overrides))
+  return stableJson(comparableOverrides(defaults, ctx)) === stableJson(comparableOverrides(own, ctx))
 }
 
 /** Overrides with the markup they hold (a slot's content, rewritten children) in the form markup
  *  is compared in, nested instances' included. */
-function comparableOverrides(overrides: InstanceOverrides): InstanceOverrides {
+function comparableOverrides(overrides: InstanceOverrides, ctx: EngineContext): InstanceOverrides {
   if (!overrides.parts) return overrides
   const parts: Record<string, PartOverride> = {}
   for (const [key, part] of Object.entries(overrides.parts)) {
     parts[key] = {
       ...part,
-      ...(part.html !== undefined ? { html: comparableMarkup(part.html) } : {}),
+      ...(part.html !== undefined
+        ? { html: comparableMarkup(part.captured ? comparableUses(part.html, ctx) : part.html) }
+        : {}),
       ...(part.slot !== undefined ? { slot: comparableMarkup(part.slot) } : {}),
-      ...(part.use ? { use: comparableOverrides(part.use) } : {}),
+      ...(part.use ? { use: comparableOverrides(part.use, ctx) } : {}),
     }
   }
   return { ...overrides, parts }
+}
+
+/** Captured content with the references in it as the state each is read to: an older version wrote
+ *  one another way than it is written now, which is no difference (`withOneRecord`). Replaced in
+ *  the text: parsed on its own, a row's content loses the plain cells after a reference. */
+function comparableUses(html: string, ctx: EngineContext): string {
+  if (!html.includes(`<${USE_TAG}`)) return html
+  const quiet = { ...ctx, issues: [] }
+  const opaque = opaqueRanges(html)
+  const insideTag = tagWalker(html, opaque)
+  let out = ''
+  let cursor = 0
+  for (let span = nextUse(html, 0, opaque, insideTag, true); span;) {
+    const use = elementKids(parseFragment(html.slice(span.start, span.end)))[0]
+    const def = use && ctx.find(attrOf(use, 'component') ?? '')
+    out += html.slice(cursor, span.start)
+    if (use && def) {
+      const read = comparableOverrides(overridesFromUseAttrs(use, def, quiet), ctx)
+      out += `<${USE_TAG}${attrText('component', def.id)}${attrText('id', attrOf(use, 'id') ?? '')}`
+      out += `${attrText('overrides', stableJson(read))}></${USE_TAG}>`
+    } else out += html.slice(span.start, span.end)
+    cursor = span.end
+    span = nextUse(html, cursor, opaque, insideTag, true)
+  }
+  return out + html.slice(cursor)
 }
 
 /** The component a nested instance was swapped to, when it is not the one the template's
@@ -1282,6 +1386,7 @@ function pruneOverrides(
 ): InstanceOverrides {
   const out: InstanceOverrides = {}
   const props: Record<string, string> = {}
+  if (capturedKeyOf(overrides.parts) !== undefined) return withOneRecord(overrides, def, readRoot)
   for (const [name, value] of Object.entries(overrides.props ?? {})) {
     // A configured child's own default can still differ from the parent.
     // Leave that decision to nestedAssignment after the inline edit is read.
@@ -1333,6 +1438,45 @@ export function templateValueOf(prop: string, parts: Map<string, PartInfo>): str
   return undefined
 }
 
+/** What was edited on a captured root since it was drawn: its content is the DOM's (`readInstance`). */
+function editedCapture(
+  base: Element,
+  el: Element,
+  key: string,
+  read: InstanceOverrides,
+  revision: Revision,
+): InstanceOverrides {
+  const state: InstanceOverrides = { ...read, ...(read.props ? { props: { ...read.props } } : {}) }
+  const edit: PartOverride = {}
+  if (base.tagName !== el.tagName && TAG_NAME.test(el.tagName)) edit.tag = el.tagName
+  const followed = followedProps(key, read.parts![key]!, revision, readRoot)
+  diffAttrs(base, el, undefined, revision, true, state, edit, followed)
+  diffStyle(base, el, undefined, state, edit)
+  if (!Object.keys(edit).length) return withOneRecord(state, revision, readRoot)
+  return withRootEdit(state, edit, revision, readRoot, { class: attrOf(base, 'class') })
+}
+
+/** An instance's overrides changed for one part, as `update_instances` names it: any key of a
+ *  captured root is the captured record. */
+export function withPartChange(
+  overrides: InstanceOverrides,
+  key: string,
+  change: PartOverride | null,
+  def: Revision,
+): InstanceOverrides {
+  const { parts } = overrides
+  if (!change) return overrides
+  const captured = capturedKeyOf(parts)
+  if (captured === undefined || !namesCapturedRoot(parts, key, def, readRoot))
+    return { ...overrides, parts: { ...parts, [key]: { ...parts?.[key], ...change } } }
+  /* one copied from a marker says `captured` too, and never the content: it is an edit like any */
+  return withRootEdit(overrides, change, def, readRoot)
+}
+
+/** Whether `key` is the root of an instance drawn as captured. */
+export const isCapturedRoot = (overrides: InstanceOverrides, key: string, def: Revision): boolean =>
+  capturedKeyOf(overrides.parts) !== undefined && namesCapturedRoot(overrides.parts, key, def, readRoot)
+
 /** The state that explains this instance's markup: its marker, plus whatever
  *  was edited relative to what its own revision would have rendered. When that
  *  revision is gone there is nothing to diff against and the marker stands. */
@@ -1346,14 +1490,20 @@ export function reconcileInstance(el: Element, ctx: EngineContext, parentUse?: E
   if (!known) return readInstance(el, undefined, ctx) ?? marker
   const read = readInstance(el, known, ctx) ?? marker
   if (!revision) return read
-  const parts = partsOfShared(revision.template)
+  const captured = capturedKeyOf(read.overrides.parts)
   /* the base holds the marker's overrides; slots and nested instances are read from the DOM */
   const base = renderInstance(revision, revision, marker.overrides, marker.instanceId, {
     ctx,
     stack: [],
     shallow: true,
+    asBefore:
+      captured !== undefined &&
+      !isWholeRecord(read.overrides.parts![captured]) &&
+      attrOf(el, DOOP_ATTR.capture) === undefined,
   })
   if (!base) return read
+  if (captured !== undefined) return { ...read, overrides: editedCapture(base, el, captured, read.overrides, revision) }
+  const parts = partsOfShared(revision.template)
   const state: InstanceOverrides = {
     ...(read.overrides.props ? { props: { ...read.overrides.props } } : {}),
     ...(read.overrides.parts ? { parts: { ...read.overrides.parts } } : {}),
@@ -1471,6 +1621,12 @@ function overridesFromUseAttrs(use: Element, def: Revision, ctx: EngineContext):
       ...(patch.attrs ? { attrs: { ...existing.attrs, ...patch.attrs } } : {}),
     }
   }
+  const written = asPartRecord(JSON_OBJECT(attrOf(use, 'overrides')))
+  const capturedAt = capturedKeyOf(written)
+  const captured = capturedAt === undefined ? undefined : written[capturedAt]
+  /* the root's own attributes, written on the reference of a captured instance: edits of its record */
+  const edit: PartOverride = {}
+  let added: string | undefined
   for (const attr of use.attrs) {
     const name = attr.name
     if (name === 'component' || name === 'id' || name === DOOP_ATTR.part || name === DOOP_ATTR.id) continue
@@ -1483,10 +1639,17 @@ function overridesFromUseAttrs(use: Element, def: Revision, ctx: EngineContext):
       continue
     }
     if (name === 'overrides') {
-      const written = asPartRecord(JSON_OBJECT(attr.value))
       const refusal = nestedPartRefusal(def, written, ctx)
       if (refusal) ctx.issues.push({ code: 'ignored_attribute', message: `overrides: ${refusal}` })
       parts = { ...parts, ...written }
+      continue
+    }
+    if (captured && name === 'style') {
+      edit.style = Object.fromEntries(parseStyle(attr.value))
+      continue
+    }
+    if (captured && name === 'class') {
+      added = attr.value
       continue
     }
     if (name === 'style') {
@@ -1498,6 +1661,10 @@ function overridesFromUseAttrs(use: Element, def: Revision, ctx: EngineContext):
       continue
     }
     const prop = def.props.find((candidate) => candidate.name === name)
+    /* a prop of the capture, which this revision may no longer have, or not with this value */
+    const kind = captured && isPropName(name) ? capturedAttribute(captured, name, attr.value, def) : undefined
+    if (kind) props[name] = attr.value
+    if (kind === 'prop') continue
     if (prop) {
       if (prop.type === 'enum' && prop.options?.length && !prop.options.includes(attr.value)) {
         ctx.issues.push({
@@ -1510,7 +1677,8 @@ function overridesFromUseAttrs(use: Element, def: Revision, ctx: EngineContext):
       continue
     }
     if (name.startsWith('data-') || name.startsWith('aria-')) {
-      addRoot({ attrs: { [name]: attr.value } })
+      if (captured) edit.attrs = { ...edit.attrs, [name]: attr.value }
+      else addRoot({ attrs: { [name]: attr.value } })
       continue
     }
     ctx.issues.push({
@@ -1520,7 +1688,10 @@ function overridesFromUseAttrs(use: Element, def: Revision, ctx: EngineContext):
   }
   /* `<template slot="x">` and plain children go to their slots */
   assignSlots(use, def, parts)
-  return clean({ props, parts })
+  if (!captured) return clean({ props, parts })
+  const read = withRootEdit({ props, parts }, edit, def, readRoot)
+  /* a class written there is added to the root's, as on any instance */
+  return clean(added ? withRootEdit(read, { attrs: { class: added } }, def, readRoot, { class: '' }) : read)
 }
 
 function assignSlots(use: Element, def: Revision, parts: Record<string, PartOverride>) {
@@ -1942,7 +2113,14 @@ export function innermost(found: Located[]): Located[] {
 
 /** An instance as plain markup. It keeps a marker of its own, for the stylesheet below to hold on to. */
 export function detachedMarkup(el: Element, def: Pick<ComponentDef, 'id' | 'rev'> | undefined): string {
-  for (const name of [DOOP_ATTR.instance, DOOP_ATTR.rev, DOOP_ATTR.props, DOOP_ATTR.inherited, DOOP_ATTR.overrides])
+  for (const name of [
+    DOOP_ATTR.instance,
+    DOOP_ATTR.rev,
+    DOOP_ATTR.props,
+    DOOP_ATTR.inherited,
+    DOOP_ATTR.overrides,
+    DOOP_ATTR.capture,
+  ])
     setAttr(el, name, null)
   if (def) setAttr(el, DOOP_ATTR.detachedFrom, detachedKey(def))
   const stack: Element[] = [el]
@@ -2003,7 +2181,14 @@ export function prepareInstances(
     if (!def) {
       if (keepUnknown) continue
       /* its component was deleted, or this came from another canvas: plain markup */
-      for (const name of [DOOP_ATTR.instance, DOOP_ATTR.rev, DOOP_ATTR.props, DOOP_ATTR.inherited, DOOP_ATTR.overrides])
+      for (const name of [
+        DOOP_ATTR.instance,
+        DOOP_ATTR.rev,
+        DOOP_ATTR.props,
+        DOOP_ATTR.inherited,
+        DOOP_ATTR.overrides,
+        DOOP_ATTR.capture,
+      ])
         setAttr(found.el, name, null)
       edits.push({ start: found.start, end: found.end, text: serializeOuter(found.el) })
       continue

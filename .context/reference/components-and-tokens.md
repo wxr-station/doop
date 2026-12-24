@@ -235,7 +235,9 @@ page: [INDEX.md](INDEX.md).
   libraries and the canvases its linked components come from in memory (`contentReachOf`); a library
   that left memory is found by the workspace's canvas rows and read again
   (`openWorkspaceLibraries`), and stays while a canvas reaching into it is in use. Updates wait until
-  `sync_component` pulls them.
+  `sync_component` pulls them. An instance's overrides are kept by part key: one whose part the new template no
+  longer has stays on the instance unseen, and shows again if the key comes back (slot content does not: it lives
+  in the markup). A part drawn as captured keeps its whole look (`shared/capturedRoot.ts`).
   `update_library_everywhere` (`updateLibraryConsumers`) is the one explicit push: it loads each canvas
   that is behind and pulls there. Which canvases use a library (`libraryConsumers`) is asked of every
   canvas of its workspace, listed from Postgres and loaded (`workspaceCanvases`); one the person cannot

@@ -154,6 +154,21 @@ not flat markup, so "Go to main component" opens the library and a comment on on
   (`data-doop-overrides`) keeps its captured root but not its children, which are the DOM below it and are
   read back from there: a screen whose parts are all instances, nested, is not held again in every
   ancestor's marker.
+- **Kept through every publication** (`shared/capturedRoot.ts`). The captured root is one record: the part override
+  marked `captured`, with the root's tag, every attribute, its content, the names of the instance's props
+  (`props`) and those whose `data-<prop>` shows the prop (`follows`). The root is drawn from that record alone,
+  on an element with nothing of the template's but its part key, so a publication with another root, key, class,
+  binding or prop changes nothing. Every edit goes into the record, under whichever root key it is made; a class on
+  the `<doop-use>` is added to the captured one. Resetting the root's key is refused, since the edits and the
+  capture are one; `reset: true` gives the component's own look.
+- **Older captures** (no `follows`) left out what their template's root had too. The first revision that changes
+  what the component renders keeps the roots and prop names it had (`ComponentDef.source.capturedOver`, with the
+  revision they start at), and those complete such a record each time it is drawn. The stored record is not
+  rewritten. An instance drawn from one is marked `data-doop-capture`; without the mark, its markup is compared
+  with what the version before would have drawn, so only a person's edit is taken from it.
+- **Not carried**: a copy already on another canvas does not take kept roots its origin gained later, and a
+  canvas linking a published component, or a Community copy, gets none. It matters to older captures only;
+  importing the screens again makes whole records.
 - **A capture, not a live instance.** Its look is its overrides, so changing a prop in Doop or a newer
   publication of the library does not restyle it; resetting its overrides gives the library's own
   rendering (the screen's rules for the library's classes, as the app loaded them, still reach it there:

@@ -30,6 +30,8 @@ import {
   tableScaffold,
   useMarkup,
   withDetachedCss,
+  isCapturedRoot,
+  withPartChange,
 } from './componentEngine.ts'
 import {
   MAX_COMPONENTS,
@@ -1128,18 +1130,29 @@ export interface InstanceChange {
   detach?: boolean
 }
 
-function applyChange(state: InstanceOverrides, change: InstanceChange): InstanceOverrides {
+function applyChange(def: ComponentDef, state: InstanceOverrides, change: InstanceChange): InstanceOverrides {
   let parts = { ...state.parts }
   let props = { ...state.props }
   if (change.reset === true) {
     parts = {}
     props = {}
-  } else if (Array.isArray(change.reset)) for (const key of change.reset) delete parts[key]
+  } else if (Array.isArray(change.reset))
+    for (const key of change.reset) {
+      /* the capture and what was changed on it since are one: there is no earlier look to go back to */
+      if (isCapturedRoot(state, key, def))
+        fail(
+          `“${key}” is the root of an instance drawn as captured, so resetting it would replace all of its content with ${def.name}’s own. Send reset: true to do that. To undo one change, set that attribute, style or content back on its element in the frame’s HTML.`,
+        )
+      delete parts[key]
+    }
   for (const [name, value] of Object.entries(change.props ?? {})) {
     if (value === '') delete props[name]
     else props[name] = value
   }
-  for (const [key, part] of Object.entries(change.overrides ?? {})) parts[key] = { ...parts[key], ...part }
+  let next: InstanceOverrides = { props, parts }
+  for (const [key, part] of Object.entries(change.overrides ?? {})) next = withPartChange(next, key, part, def)
+  props = next.props ?? {}
+  parts = next.parts ?? {}
   return {
     ...(Object.keys(props).length ? { props } : {}),
     ...(Object.keys(parts).length ? { parts } : {}),
@@ -1236,7 +1249,7 @@ export function changeInstancesIn(
       validateProps(def, change.props)
       const refusal = nestedPartRefusal(def, change.overrides, ctx)
       if (refusal) fail(refusal)
-      const rendered = renderInstance(def, def, applyChange(state.overrides, change), id, { ctx, stack: [] })
+      const rendered = renderInstance(def, def, applyChange(def, state.overrides, change), id, { ctx, stack: [] })
       if (!rendered) continue
       /* below another instance, this root is that instance's part */
       const part = attrOf(located.el, DOOP_ATTR.part)
