@@ -1303,27 +1303,28 @@ function comparableOverrides(overrides: InstanceOverrides, ctx: EngineContext): 
 }
 
 /** Captured content with the references in it as the state each is read to: an older version wrote
- *  one another way than it is written now, which is no difference (`withOneRecord`). */
+ *  one another way than it is written now, which is no difference (`withOneRecord`). Replaced in
+ *  the text: parsed on its own, a row's content loses the plain cells after a reference. */
 function comparableUses(html: string, ctx: EngineContext): string {
   if (!html.includes(`<${USE_TAG}`)) return html
-  const fragment = parseFragment(html)
   const quiet = { ...ctx, issues: [] }
-  const stack = elementKids(fragment)
-  for (let el = stack.pop(); el; el = stack.pop()) {
-    const def = el.tagName === USE_TAG ? ctx.find(attrOf(el, 'component') ?? '') : undefined
-    if (!def) {
-      stack.push(...elementKids(el))
-      continue
-    }
-    const read = comparableOverrides(overridesFromUseAttrs(el, def, quiet), ctx)
-    el.attrs = [
-      { name: 'component', value: def.id },
-      { name: 'id', value: attrOf(el, 'id') ?? '' },
-      { name: 'overrides', value: stableJson(read) },
-    ]
-    el.childNodes = []
+  const opaque = opaqueRanges(html)
+  const insideTag = tagWalker(html, opaque)
+  let out = ''
+  let cursor = 0
+  for (let span = nextUse(html, 0, opaque, insideTag, true); span;) {
+    const use = elementKids(parseFragment(html.slice(span.start, span.end)))[0]
+    const def = use && ctx.find(attrOf(use, 'component') ?? '')
+    out += html.slice(cursor, span.start)
+    if (use && def) {
+      const read = comparableOverrides(overridesFromUseAttrs(use, def, quiet), ctx)
+      out += `<${USE_TAG}${attrText('component', def.id)}${attrText('id', attrOf(use, 'id') ?? '')}`
+      out += `${attrText('overrides', stableJson(read))}></${USE_TAG}>`
+    } else out += html.slice(span.start, span.end)
+    cursor = span.end
+    span = nextUse(html, cursor, opaque, insideTag, true)
   }
-  return serialize(fragment)
+  return out + html.slice(cursor)
 }
 
 /** The component a nested instance was swapped to, when it is not the one the template's

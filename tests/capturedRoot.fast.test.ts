@@ -466,6 +466,48 @@ describe('a captured instance and a frame placing its screen, through many publi
   })
 })
 
+describe('a captured table row placed by a frame', () => {
+  const library = (id: string, tag: string) => ({
+    ...first,
+    id,
+    name: id,
+    template: `<${tag} class="ui-${id}" data-doop-part="old">Sample</${tag}>`,
+    props: [],
+  })
+  const [table, row, cell] = [library('ctable0000', 'table'), library('crow000000', 'tr'), library('ccell00000', 'td')]
+  const use = (def: ComponentDef, tag: string | undefined, html: string) => {
+    const record = tag
+      ? { captured: true, follows: [], props: [], tag, attrs: { class: 'mine' }, html }
+      : { captured: true, html }
+    return `<doop-use component="${def.id}" id="${def.id.slice(0, 6)}" overrides="${escapeAttr(JSON.stringify({ old: record }))}"></doop-use>`
+  }
+
+  it.each([
+    ['made now', 'table', 'tr', 'td'],
+    ['by an earlier version', undefined, undefined, undefined],
+  ])('%s keeps an edit to a plain cell, and has no override without one', (_, outer, tr, td) => {
+    const cells = `${use(cell, td, 'A')}<td class="note">B</td>`
+    const rows = `<tbody>${use(row, tr, cells)}</tbody>`
+    const screen = {
+      ...first,
+      id: 'cscreen000',
+      name: 'Screen',
+      template: `<main data-doop-part="m0">${use(table, outer, rows).replace(/<doop-use component="(\w+)" id="\w+"/, '<doop-use component="$1" data-doop-part="m1"')}</main>`,
+      props: [],
+      source: undefined,
+    }
+    const defs = [table, row, cell, screen]
+    const placement = '<doop-use component="cscreen000" id="placed"></doop-use>'
+    const placed = expand(placement, defs)
+    expect(placed).toContain('<td class="note">B</td>')
+    expect(restingHtml(upgrade(placed, defs), defs)).toBe(placement)
+
+    const edited = upgrade(placed.replace('class="note"', 'class="note" style="color: red"'), defs)
+    expect(edited).toContain('<td class="note" style="color: red">B</td>')
+    expect(wakingHtml(restingHtml(edited, defs), defs, 'frame')).toContain('style="color: red"')
+  })
+})
+
 describe('an ordinary instance', () => {
   const use = (parts: object) =>
     `<doop-use component="cchip00000" id="chip99" overrides="${JSON.stringify(parts).replaceAll('"', '&quot;')}"></doop-use>`
