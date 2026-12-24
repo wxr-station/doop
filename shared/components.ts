@@ -317,12 +317,14 @@ export interface PartOverride {
    * Older use records replace the entire child assignment. */
   inheritProps?: true
   /** on an instance's root: it is drawn as captured markup (an app's screen, shared/libraryParts.ts),
-   *  so it is the root whatever key it is under, and an enum prop's `data-<prop>` that `attrs` sets
-   *  or removes stands as `attrs` says (shared/capturedRoot.ts) */
+   *  so it is the root whatever key it is under, and is drawn from this alone (shared/capturedRoot.ts) */
   captured?: true
   /** with `captured`: the override holds the whole captured root, but for the `data-<prop>` of
    *  these enum props, which show the instance's props. Absent on an older capture. */
   follows?: string[]
+  /** with `follows`: the names of the props the instance has as part of the capture, which its
+   *  component may drop */
+  props?: string[]
   /** a nested instance shown as another component than the template's (Figma's instance swap):
    *  that component's id. `use` is then that component's state. */
   swap?: string

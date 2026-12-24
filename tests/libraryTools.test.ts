@@ -1,7 +1,8 @@
+import { stubEnv, unstubAllEnvs } from './envStub.ts'
 import { activityOf, saveActivity } from './support/activityLog.ts'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
 /* access reads from the server's memory: there is no database here */
 vi.mock('../server/accessReads.ts', () => import('./memoryAccess.ts'))
@@ -335,6 +336,60 @@ describe('workspace library tools', () => {
 
     await call('import_component', { canvas_id: last!.id, source_canvas_id: away!.id, component: 'Card' })
     expect(store.getComponents(last!.id)[0]!.source?.capturedOver).toEqual({ ...kept.source!.capturedOver, since: 0 })
+  })
+
+  it('edits the root of a captured instance by any key it goes by, and refuses to reset that key', async () => {
+    stubEnv('DOOP_COMPACT_FRAME_STORAGE', 'false')
+    onTestFinished(unstubAllEnvs)
+    const canvas = store.createCanvas('Screens', OWNER)
+    await card(canvas.id)
+    const rootKey = /data-doop-part="([^"]+)"/.exec(store.getComponents(canvas.id)[0]!.template)![1]!
+    const record = {
+      captured: true,
+      follows: [],
+      props: [],
+      tag: 'section',
+      attrs: { class: 'card big' },
+      html: 'Mine',
+    }
+    const overrides = JSON.stringify({ capt: record }).replaceAll('"', '&quot;')
+    const { data } = await call('create_frame', {
+      canvas_id: canvas.id,
+      name: 'Screen',
+      html: `<body><doop-use component="Card" id="card01" overrides="${overrides}"></doop-use></body>`,
+    })
+    const frameId = data.frame_id ?? data.frame?.id ?? data.id
+    const change = (entry: object) =>
+      call('update_instances', {
+        canvas_id: canvas.id,
+        frame_id: frameId,
+        instances: [{ instance_id: 'card01', ...entry }],
+      })
+    const shown = () => /<section[^>]*>/.exec(store.getFrame(frameId)!.html)?.[0]
+
+    for (const [key, color] of [
+      [rootKey, 'red'],
+      ['capt', 'blue'],
+    ] as const) {
+      const edited = await change({ overrides: { [key]: { style: { color }, attrs: { title: color } } } })
+      expect(edited.isError, edited.text).toBe(false)
+      expect(shown()).toContain('class="card big"')
+      expect(shown()).toContain(`title="${color}"`)
+      expect(shown()).toContain(`color: ${color}`)
+
+      const refused = await change({ reset: [key] })
+      expect(refused.isError).toBe(true)
+      expect(refused.text).toContain('reset: true')
+      expect(store.getFrame(frameId)!.html).toContain('Mine')
+    }
+
+    const undone = await change({ overrides: { [rootKey]: { style: { color: null }, attrs: { title: null } } } })
+    expect(undone.isError, undone.text).toBe(false)
+    expect(shown()).not.toContain('style=')
+    expect(shown()).not.toContain('title=')
+
+    expect((await change({ reset: true })).isError).toBe(false)
+    expect(store.getFrame(frameId)!.html).toContain('<h3')
   })
 
   it('refuses to update everywhere from a canvas that has not published', async () => {

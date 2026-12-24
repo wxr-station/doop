@@ -214,32 +214,26 @@ function instanceOf(el: Element, part: LibraryPart, children: string): { markup:
     const value = propValue(prop, attrOf(el, attribute))
     if (value !== undefined) props[prop.name] = value
   }
-  /* the root as captured: its attributes over the template's, the template's others taken off.
+  /* the root as captured, all of it (shared/capturedRoot.ts): the template's next revision may not
+     have what this one has too.
      An enum prop's data-<prop> is the engine's to write (`follows`) while the instance's prop says
      what was captured; where it does not (`data-full=""`, or none at all, read by a `[data-full]`
-     rule) the captured one stands. All of the root is said here, what the template has too: the
-     template's next revision may not (shared/capturedRoot.ts) */
-  const attrs: Record<string, string | null> = {}
-  for (const prop of part.props) if (prop.type === 'enum') attrs[`data-${prop.name}`] = null
-  for (const attr of el.attrs) attrs[attr.name] = attr.value
-  const stamped = new Set<string>()
+     rule) the captured one stands */
+  const attrs: Record<string, string> = Object.fromEntries(el.attrs.map((attr) => [attr.name, attr.value]))
   const follows: string[] = []
   for (const prop of part.props) {
     const name = `data-${prop.name}`
     if (prop.type !== 'enum') continue
-    stamped.add(name)
     if (props[prop.name] === undefined || attrs[name] !== props[prop.name]) continue
     delete attrs[name]
     follows.push(prop.name)
   }
-  for (const attr of root.attrs)
-    if (!attr.name.startsWith(DOOP_ATTR_PREFIX) && !stamped.has(attr.name) && !(attr.name in attrs))
-      attrs[attr.name] = null
   const override: PartOverride = {
     attrs,
     html: children,
     captured: true,
     follows,
+    props: Object.keys(props).sort(),
     tag: el.tagName,
   }
   let tag = `<${USE_TAG} component="${escapeAttr(part.id)}"`

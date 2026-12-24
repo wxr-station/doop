@@ -47,6 +47,9 @@ export const DOOP_ATTR = {
   inherited: 'data-doop-inherited',
   /** on an instance: its per-part overrides, as JSON */
   overrides: 'data-doop-overrides',
+  /** on an instance drawn from an older captured record (shared/capturedRoot.ts): without it, the
+   *  markup is as a version before that drew it */
+  capture: 'data-doop-capture',
   /** a template element's stable key: what an override is pinned to */
   part: 'data-doop-part',
   /** a template element whose children each instance supplies */
