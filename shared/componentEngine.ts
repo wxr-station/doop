@@ -1477,7 +1477,7 @@ export function withPartChange(
 export const isCapturedRoot = (overrides: InstanceOverrides, key: string, def: Revision): boolean =>
   capturedKeyOf(overrides.parts) !== undefined && namesCapturedRoot(overrides.parts, key, def, readRoot)
 
-/** The state that explains this instance's markup:/** The state that explains this instance's markup: its marker, plus whatever
+/** The state that explains this instance's markup: its marker, plus whatever
  *  was edited relative to what its own revision would have rendered. When that
  *  revision is gone there is nothing to diff against and the marker stands. */
 export function reconcileInstance(el: Element, ctx: EngineContext, parentUse?: Element): InstanceState | undefined {
