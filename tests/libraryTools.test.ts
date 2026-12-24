@@ -330,9 +330,8 @@ describe('workspace library tools', () => {
     })
     expect(edited.isError, edited.text).toBe(false)
     const kept = store.getComponents(away!.id)[0]!
-    const tags = (roots: object) => Object.values(roots as Record<string, { tag: string }>).map((root) => root.tag)
     expect(kept.source?.capturedOver?.since).toBe(kept.rev)
-    expect(new Set(tags(kept.source!.capturedOver!.roots))).toEqual(new Set(['article']))
+    expect(new Set(kept.source!.capturedOver!.roots.map(([, root]) => root.tag))).toEqual(new Set(['article']))
 
     await call('import_component', { canvas_id: last!.id, source_canvas_id: away!.id, component: 'Card' })
     expect(store.getComponents(last!.id)[0]!.source?.capturedOver).toEqual({ ...kept.source!.capturedOver, since: 0 })
@@ -387,6 +386,22 @@ describe('workspace library tools', () => {
     expect(undone.isError, undone.text).toBe(false)
     expect(shown()).not.toContain('style=')
     expect(shown()).not.toContain('title=')
+
+    /* the marker an agent reads says `captured`, not the content: sent back with a change, it is an edit */
+    const { html: _content, ...marker } = record
+    const sent = await change({ overrides: { capt: { ...marker, attrs: { ...marker.attrs, title: 'Sent' } } } })
+    expect(sent.isError, sent.text).toBe(false)
+    expect(shown()).toBe(shown()!.replace(/title="[^"]*"/, 'title="Sent"'))
+    expect(shown()).toContain('class="card big"')
+    expect(store.getFrame(frameId)!.html).toContain('Mine')
+
+    /* null says nothing of a part, its text or its tag */
+    const before = store.getFrame(frameId)!.html
+    for (const nothing of [null, { text: null }, { tag: null }, { html: null, slot: null }]) {
+      const same = await change({ overrides: { [rootKey]: nothing } })
+      expect(same.isError, same.text).toBe(false)
+      expect(store.getFrame(frameId)!.html).toBe(before)
+    }
 
     expect((await change({ reset: true })).isError).toBe(false)
     expect(store.getFrame(frameId)!.html).toContain('<h3')

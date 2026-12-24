@@ -338,6 +338,34 @@ describe('a captured instance somebody edits', () => {
     expect(seen(use({ text: 'a < b' }))).toContain('a &lt; b')
   })
 
+  it('draws the same once its component is read back from a store that sorts keys', () => {
+    /* two pulls by the version that kept no roots, with an edit under each root's key */
+    const drop = (def: ComponentDef): ComponentDef => {
+      const { capturedOver: _roots, ...source } = def.source!
+      return { ...def, source }
+    }
+    const rooted = (rev: number, key: string) =>
+      publication(rev, `<a class="ui-chip" data-doop-part="${key}">New sample</a>`)
+    const older = drop(pulled(first, rooted(2, 'zb')))
+    const recent = drop(pulled(older, rooted(3, 'aa')))
+    const last = pulled(recent, rooted(4, 'c'))
+    /* jsonb keeps an object's keys by length, then by bytes */
+    const sorted = (value: unknown): unknown => {
+      if (Array.isArray(value)) return value.map(sorted)
+      if (!value || typeof value !== 'object') return value
+      const entries = Object.entries(value).sort(([a], [b]) => a.length - b.length || (a < b ? -1 : 1))
+      return Object.fromEntries(entries.map(([key, inner]) => [key, sorted(inner)]))
+    }
+    const parts = {
+      old: { captured: true, html: 'Mine' },
+      zb: { style: { color: 'red' } },
+      aa: { style: { color: 'blue' } },
+    }
+    const use = `<doop-use component="cchip00000" id="chip56" overrides="${escapeAttr(JSON.stringify(parts))}"></doop-use>`
+    expect(expand(use, [last])).toContain('color: blue')
+    expect(expand(use, [{ ...last, source: sorted(last.source) as ComponentDef['source'] }])).toBe(expand(use, [last]))
+  })
+
   it.each(['before', 'after'])('has a class added %s its overrides, and keeps its own', (where) => {
     for (const key of ['old', 'new']) {
       const overrides = `overrides="${escapeAttr(JSON.stringify({ [key]: { captured: true, follows: [], props: [], tag: 'button', attrs: { class: 'ui-chip big' }, html: 'Mine' } }))}"`

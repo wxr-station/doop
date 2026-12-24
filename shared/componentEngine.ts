@@ -1461,16 +1461,16 @@ function editedCapture(
 export function withPartChange(
   overrides: InstanceOverrides,
   key: string,
-  change: PartOverride,
+  change: PartOverride | null,
   def: Revision,
 ): InstanceOverrides {
   const { parts } = overrides
+  if (!change) return overrides
   const captured = capturedKeyOf(parts)
   if (captured === undefined || !namesCapturedRoot(parts, key, def, readRoot))
     return { ...overrides, parts: { ...parts, [key]: { ...parts?.[key], ...change } } }
-  if (!change.captured) return withRootEdit(overrides, change, def, readRoot)
-  const { [captured]: _replaced, ...others } = parts!
-  return { ...overrides, parts: { ...others, [key]: change } }
+  /* one copied from a marker says `captured` too, and never the content: it is an edit like any */
+  return withRootEdit(overrides, change, def, readRoot)
 }
 
 /** Whether `key` is the root of an instance drawn as captured. */

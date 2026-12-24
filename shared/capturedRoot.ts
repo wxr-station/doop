@@ -30,7 +30,8 @@ interface CapturedOver {
  *  drawn on that revision's own root. */
 export interface KeptRoots {
   since: number
-  roots: Record<string, CapturedOver>
+  /** oldest first: a list, since the database does not keep the order of an object's keys */
+  roots: [key: string, root: CapturedOver][]
   props: string[]
 }
 
@@ -62,16 +63,16 @@ function overOf(state: CapturedOn, readRoot: ReadRoot): [string | undefined, Cap
  *  to replace its markup: the newest kept state with each key. Kept once, from then on. */
 export function keptRootsFor(def: ComponentDef, since: number, readRoot: ReadRoot): KeptRoots {
   if (def.source?.capturedOver) return def.source.capturedOver
-  const roots: Record<string, CapturedOver> = {}
+  const roots = new Map<string, CapturedOver>()
   const props = new Set<string>()
   for (const state of [...def.history, def]) {
     for (const prop of state.props) props.add(prop.name)
     const over = overOf(state, readRoot)
     if (!over) continue
-    if (over[0]) roots[over[0]] = over[1]
-    roots[ANY_KEY] = over[1]
+    if (over[0]) roots.set(over[0], over[1])
+    roots.set(ANY_KEY, over[1])
   }
-  return { since, roots, props: [...props] }
+  return { since, roots: [...roots], props: [...props] }
 }
 
 function keptAt(on: CapturedOn): KeptRoots | undefined {
@@ -82,7 +83,10 @@ function keptAt(on: CapturedOn): KeptRoots | undefined {
 /** The root an older capture under `key` was drawn over. */
 function drawnOver(key: string, on: CapturedOn, readRoot: ReadRoot): CapturedOver | undefined {
   const kept = keptAt(on)
-  if (kept) return kept.roots[key] ?? kept.roots[ANY_KEY]
+  if (kept) {
+    const roots = new Map(kept.roots)
+    return roots.get(key) ?? roots.get(ANY_KEY)
+  }
   /* drawn before roots were kept. Never read from `history`: it is in memory only at times, and
      a stored reference must render the same whenever it is read */
   return overOf(on, readRoot)?.[1]
@@ -112,18 +116,20 @@ export function capturedAttribute(
 
 const asHtml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
-/** An override of a root as an element, put into the record. */
+/** An override of a root as an element, put into the record. What tools send may hold a null: it says
+ *  nothing of the tag or the content, which a root always has. */
 function editedRecord(record: PartOverride, edit: PartOverride): PartOverride {
   const { style: before, ...rest } = record
-  const html = edit.html ?? edit.slot ?? (edit.text === undefined ? undefined : asHtml(edit.text))
+  const text = edit.text ?? undefined
+  const html = edit.html ?? edit.slot ?? (text === undefined ? undefined : asHtml(text))
   /* a style attribute written whole replaces the declarations set before it */
   const style = { ...(Object.hasOwn(edit.attrs ?? {}, 'style') ? {} : before), ...edit.style }
   return {
     ...rest,
     ...(edit.attrs ? { attrs: { ...rest.attrs, ...edit.attrs } } : {}),
     ...(Object.keys(style).length ? { style } : {}),
-    ...(edit.tag === undefined ? {} : { tag: edit.tag }),
-    ...(html === undefined ? {} : { html }),
+    ...(edit.tag ? { tag: edit.tag } : {}),
+    ...(typeof html === 'string' ? { html } : {}),
   }
 }
 
@@ -140,7 +146,7 @@ function withClassEdit(current: string | undefined, from: string | undefined, to
 /** The root's part keys a component is known to have had, each with that root's class. */
 function rootsKnown(on: CapturedOn, readRoot: ReadRoot): Map<string, string | undefined> {
   const known = new Map<string, string | undefined>()
-  for (const [key, root] of Object.entries(keptAt(on)?.roots ?? {})) if (key) known.set(key, root.attrs.class)
+  for (const [key, root] of keptAt(on)?.roots ?? []) if (key) known.set(key, root.attrs.class)
   const root = readRoot(on.template)
   if (root?.key) known.set(root.key, root.attrs.class)
   return known
